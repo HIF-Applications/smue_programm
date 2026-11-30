@@ -17,6 +17,28 @@ const fonts = [
 ].join('\n');
 const safe = s => s.replace(/<\/script/gi, '<\\/script');
 
+/* Python (Pyodide) gzip+Base64. Das Lehrer-Programm trägt es einmal und setzt es nur in Schüler-Dateien mit Python-Aufgaben ein. */
+const zlib = require('zlib');
+const packen = t => zlib.gzipSync(Buffer.from(t), { level: 9 }).toString('base64');
+const PY = V + 'pyodide/';
+const asm = R(PY + 'pyodide.asm.mjs').replace(/export default _createPyodideModule;?\s*$/, 'self._createPyodideModule=_createPyodideModule;').split('import.meta.url').join('"https://smu.invalid/pyodide.asm.mjs"');
+const pyLock = JSON.parse(R(PY + 'pyodide-lock.json'));
+const wheel = n => {
+  const f = pyLock.packages[n].file_name, b = fs.readFileSync(path.join(__dirname, 'vendor', f));
+  if (require('crypto').createHash('sha256').update(b).digest('hex') !== pyLock.packages[n].sha256) throw new Error('vendor/' + f + ' passt nicht zu pyodide-lock.json');
+  return b;
+};
+const pyTeile = Object.entries({
+  asm, loader: R(PY + 'pyodide.js'), wasm: fs.readFileSync(path.join(__dirname, PY + 'pyodide.asm.wasm')),
+  stdlib: fs.readFileSync(path.join(__dirname, PY + 'python_stdlib.zip')), lock: R(PY + 'pyodide-lock.json'),
+  jedi: fs.readFileSync(path.join(__dirname, 'vendor/jedi.zip')), parso: fs.readFileSync(path.join(__dirname, 'vendor/parso.zip')),
+  /* Fertige Pyodide-Wheels (Dateiname und SHA-256 wie in pyodide-lock.json), nur für Aufgaben, die sie importieren */
+  numpy: wheel('numpy'), pillow: wheel('pillow')
+}).map(([n, t]) => `<script type="text/plain" id="smu-py-${n}">${packen(t)}</script>`).join('\n');
+
+/* Code-Editor: CodeMirror 6, zu einem Skript gebündelt. Kommt nur in Schüler-Dateien mit Python-Aufgaben. */
+const editor = require('esbuild').buildSync({ entryPoints: [path.join(__dirname, 'src/editor.js')], bundle: true, minify: true, format: 'iife', globalName: 'SMU_EDITOR', charset: 'utf8', legalComments: 'inline', write: false }).outputFiles[0].text;
+
 const student = `<!doctype html>
 <html lang="de" translate="no">
 <head>
@@ -41,7 +63,9 @@ ${R('src/student.css')}
 <!--SMU_PDFJS--><script type="text/plain" id="smu-pdfworker">${safe(R(V + 'pdfjs-dist/build/pdf.worker.min.js'))}</script>
 <script>${safe(R(V + 'pdfjs-dist/build/pdf.min.js'))}</script>
 @@SMU_DOCS@@<!--/SMU_PDFJS-->
+@@SMU_PY@@
 <script id="smu-core">${safe(R('src/core.js'))}</script>
+<script id="smu-pyrun">${safe(R('src/pyrun.js'))}</script>
 <script id="smu-code">${safe(R('src/student.js'))}</script>
 </body>
 </html>
@@ -90,7 +114,10 @@ ${R('src/master.css')}
 </style>
 ${body}
 <script type="text/plain" id="smu-vorlage">${Buffer.from(student, 'utf8').toString('base64')}</script>
+${pyTeile}
+<script type="text/plain" id="smu-editor">${Buffer.from(safe(editor), 'utf8').toString('base64')}</script>
 <script>${safe(R('src/core.js'))}</script>
+<script>${safe(R('src/pyrun.js'))}</script>
 <script>${safe(R(V + 'jspdf/dist/jspdf.umd.min.js'))}</script>
 <script>window.__SMU_FONTS={r:"${B64('fonts/pdf.ttf')}",b:"${B64('fonts/pdf-Bold.ttf')}"};</script>
 <script>${safe(R('src/export.js'))}</script>
