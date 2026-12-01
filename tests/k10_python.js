@@ -217,6 +217,16 @@ module.exports = async function () {
   await fall('ÄK-NP02', 'Lehrer-Programm: Tests öffnen das angehängte Bild mit Pillow und numpy', '4', () => p.evaluate(async (q) => {
     const l = window.SMU_PYRUN.neu(), e = await window.SMU.pyPruefen(q, q.py.muster, l.lauf); l.stopp(); return String(e.punkte);
   }, npFrage()));
+  await fall('ÄK-NP04', 'Fehlermeldung: ohne Zeilen des Programms, mit Codezeile und ^^^, auch in importierten Dateien und bei Syntaxfehlern', 'true|false|true|true|true|true|true', () => p.evaluate(async () => {
+    const l = window.SMU_PYRUN.neu(), N = String.fromCharCode(10);
+    const a = await l.lauf({ 'hilfe.py': 'def teile(x):' + N + '    return 1 / x' + N }, ['from hilfe import teile', 'x = 1', 'print(teile(x - 1))'].join(N), true);
+    const b = await l.lauf({}, 'y = (1,' + N, true);
+    l.stopp();
+    const t = a.ausgabe;
+    return [/^Traceback/.test(t), /<exec>|_smu_lauf|\/tmp\/smu/.test(t), /File "main\.py", line 3/.test(t) && /print\(teile\(x - 1\)\)/.test(t),
+      /File "hilfe\.py", line 2/.test(t) && /return 1 \/ x/.test(t), /\^/.test(t), /ZeroDivisionError/.test(t),
+      /main\.py/.test(b.ausgabe) && /SyntaxError/.test(b.ausgabe) && !/<exec>/.test(b.ausgabe)].join('|');
+  }));
   await fall('ÄK-NP03', 'Schüler-Datei: Bild im Dateibaum, Ausführen zeigt Text und zeige()-Bilder in der richtigen Reihenfolge', 'true|true|PRE,CANVAS,MITTE,CANVAS|4,3|255,0,0,255|true', async () => {
     const { m, f } = await vorschau(basis({ questions: [npFrage()] }));
     const code = 'import numpy as np\nfrom PIL import Image\nb = np.array(Image.open("rot.png").convert("RGB"))\nprint("VOR", b.shape)\nzeige(b)\nprint("MITTE")\nzeige(b[..., 0] > 100)\n';
@@ -243,6 +253,70 @@ module.exports = async function () {
       r.push([e.fragen[0].earned, e.fragen[0].status].join());
     }
     return r.join('|');
+  }, codeFrage()));
+  await fall('ÄK-PY17', 'Abgabe mit „Punkte zeigen“: Python wird bei der Abgabe bewertet, Punkte und Note stehen da, das PDF ist echt und das Nachrechnen stimmt überein', '3 von 5|Note|false|echt|3|0', async () => {
+    const fs = require('fs'), path = require('path');
+    const m = await master(ctx, basis({ grading: { on: true, thresholds: [88, 75, 63, 50] },
+      questions: [basis().questions[0], codeFrage({ vervoll: false })] }));
+    const [html, , kontrolle] = await erzeugt(m);
+    const datei = path.join(H.TMP, 'py17.html'); fs.writeFileSync(datei, html);
+    const s = await H.schueler(ctx, datei);
+    await s.fill('#a-q1', 'Antwort');
+    await s.locator('#a-qc .cm-content').evaluate((el, t) => { const v = window.SMU_EDITOR.finde(el); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t } }); }, 'def verdopple(x):\n    return abs(x) * 2\n');
+    await s.waitForTimeout(400);
+    const dl = s.waitForEvent('download', { timeout: 120000 });
+    await s.locator('.leiste button').click(); await s.click('#jetzt-abgeben');
+    const pdf = path.join(H.TMP, 'py17.pdf'); await (await dl).saveAs(pdf);
+    const punkte = (await s.locator('.note-hand').textContent()).replace(/\s+/g, ' ').trim();
+    const info = await s.locator('.ergebnis-info').textContent();
+    await s.close();
+    const K = JSON.parse(kontrolle), r = C.pruefen(new Uint8Array(fs.readFileSync(pdf)), K);
+    const status = r.status;
+    const nach = await m.evaluate(async ([r, K]) => window.SMU.pythonNachtragen(r, K, window.SMU_PYRUN.neu), [r, K]);
+    await m.close();
+    return [punkte, /Note \d/.test(info) ? 'Note' : info, /Programmieraufgaben/.test(info), status, nach.earned, nach.hinweise.length].join('|');
+  });
+  await fall('ÄK-PY18', 'PDF „Nur Punkte“: Titel und Punkte je Frage, Note, aber kein Code, keine Antwort und keine Lösung', '2|0|0|true|true|false|false|false', async () => {
+    const fs = require('fs'), path = require('path');
+    const m = await master(ctx, basis({ pdfMode: 'punkte', showSolutions: true, grading: { on: true, thresholds: [88, 75, 63, 50] },
+      questions: [basis().questions[0], codeFrage({ vervoll: false })] }));
+    const [html] = await erzeugt(m); await m.close();
+    const datei = path.join(H.TMP, 'py18.html'); fs.writeFileSync(datei, html);
+    const s = await H.schueler(ctx, datei);
+    await s.fill('#a-q1', 'falsch');
+    await s.locator('#a-qc .cm-content').evaluate((el, t) => { const v = window.SMU_EDITOR.finde(el); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t } }); }, 'def verdopple(x):\n    return x * 2  # ZZCODE\n');
+    await s.waitForTimeout(400);
+    const dl = s.waitForEvent('download', { timeout: 120000 });
+    await s.locator('.leiste button').click(); await s.click('#jetzt-abgeben');
+    const pdf = path.join(H.TMP, 'py18.pdf'); await (await dl).saveAs(pdf);
+    const seite = await s.locator('main').textContent();
+    const r = [await s.locator('.posten.nur-punkte').count(), await s.locator('.py-code').count(), await s.locator('.antwort').count()];
+    await s.close();
+    const t = H.pdfText(pdf);
+    return r.concat([/Verdoppeln/.test(t) && /4 \/ 4 P\./.test(t), /Note \d/.test(t), /ZZCODE|Deine Antwort|Richtig wäre/.test(t), /ZZCODE|Richtig wäre/.test(seite), /verdopple\(2\)/.test(t)]).join('|');
+  });
+  await fall('ÄK-PY19', 'Abgabe bei „Unit-Test schreiben“: wird auch bei der Abgabe bewertet, Punkte im PDF und beim Nachrechnen gleich', '4 von 4|echt|4|0', async () => {
+    const fs = require('fs'), path = require('path');
+    const m = await master(ctx, basis({ pdfMode: 'punkte', questions: [frage()] }));
+    const [html, , kontrolle] = await erzeugt(m);
+    const datei = path.join(H.TMP, 'py19.html'); fs.writeFileSync(datei, html);
+    const s = await H.schueler(ctx, datei);
+    await s.locator('#a-qp .cm-content').evaluate((el, t) => { const v = window.SMU_EDITOR.finde(el); v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t } }); }, TEST([1, 2, 3]));
+    await s.waitForTimeout(400);
+    const dl = s.waitForEvent('download', { timeout: 120000 });
+    await s.locator('.leiste button').click(); await s.click('#jetzt-abgeben');
+    const pdf = path.join(H.TMP, 'py19.pdf'); await (await dl).saveAs(pdf);
+    const punkte = (await s.locator('.note-hand').textContent()).replace(/\s+/g, ' ').trim();
+    await s.close();
+    const K = JSON.parse(kontrolle), r = C.pruefen(new Uint8Array(fs.readFileSync(pdf)), K), status = r.status;
+    const nach = await m.evaluate(async ([r, K]) => window.SMU.pythonNachtragen(r, K, window.SMU_PYRUN.neu), [r, K]);
+    await m.close();
+    return [punkte, status, nach.earned, nach.hinweise.length].join('|');
+  });
+  await fall('ÄK-PY20', 'Abgaben prüfen meldet, wenn die Python-Punkte im Schüler-PDF vom Nachrechnen abweichen; es gilt der nachgerechnete Wert', '4|1|true', () => p.evaluate(async (q) => {
+    const abgabe = { status: 'echt', hinweise: [], max: 4, pyAngezeigt: { [q.id]: 1 }, fragen: [{ id: q.id, type: 'python', status: 'offen', antwort: q.py.muster, max: 4, earned: 0 }] };
+    const e = await window.SMU.pythonNachtragen(abgabe, { questions: [q], grading: null }, window.SMU_PYRUN.neu);
+    return [e.earned, e.hinweise.length, /standen 1 Punkte, nachgerechnet sind es 4/.test(e.hinweise.join())].join('|');
   }, codeFrage()));
   await fall('ÄK-MD01', 'Markdown im Fragetext: Überschrift, fett, Code, Liste und gefärbter Python-Block; __init__ bleibt', 'Verdoppeln|verdopple(x)|verdopple(2),__init__|2|true', async () => {
     const { m, f } = await vorschau(basis({ questions: [codeFrage({ vervoll: false })] }));
