@@ -2,6 +2,8 @@
 
 ## Unveröffentlicht
 
+- **Behoben:** Bei „Unit-Test schreiben“ mit Mutanten-Anteil 0 kostete ein übersehener Mutant trotzdem 0,5 Punkte. Jetzt gibt es die volle Punktzahl, wie der Anteil 0 sagt.
+- **Tests:** Neue Testklasse `k11_python_luecken.js` (38 Fälle): Zeitgrenze bei Endlosschleifen (im Schülercode, am fehlerhaften Code, im Mutanten), `input()`, Grenzwerte der Punkteregeln, Prüfregeln für Python-Fragen im Lehrer-Programm, HTML im Markdown, Nachrechnen bei Unit-Test-Aufgaben und wenn Python nicht startet.
 - **Python-Aufgaben mit NumPy, Pillow und Bildern:** Importiert eine Aufgabe `numpy` oder `PIL`, kommen die Pakete offline in die Schüler-Datei (rund 3 bzw. 1 MB, sonst nicht). Bilder und Datendateien lassen sich an eine Aufgabe anhängen und liegen beim Ausführen neben dem Code (`Image.open("frame_1.png")`), unverändert und im Dateibaum als Bild zu sehen. `zeige(feld)` und `display(bild)` zeigen Bilder in der Ausgabe an ihrer Stelle zwischen der `print`-Ausgabe, wie in Jupyter.
 - **PDF-Stufe „Nur Punkte“:** Ergebnisseite und Schüler-PDF zeigen je Frage nur Titel, ✓/✗ und Punkte, dazu Summe und Note. Angabe, Antworten, Code und Lösungen fehlen, sie stecken weiter in den Prüfdaten für „Abgaben prüfen“.
 - **Python-Punkte in der Auswertung der Schüler:** Ist bei einer Python-Aufgabe „Punkte zeigen“ an, bewertet die Schüler-Datei sie bei der Abgabe mit den versiegelten Tests. Ergebnisseite und PDF zeigen dann Punkte je Aufgabe, Summe und Note statt „bewertet die Lehrkraft“. „Abgaben prüfen“ rechnet weiterhin mit der Kontrolldatei nach und meldet, wenn eine Zahl abweicht.
