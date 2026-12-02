@@ -94,5 +94,7 @@ page('changelog.html', 'Änderungen', html);
 
 // Das Lehrer-Programm selbst, online nutzbar
 fs.copyFileSync(path.join(__dirname, 'dist/Smue-Programm.html'), path.join(OUT, 'app/Smue-Programm.html'));
+// Für den Versionscheck des heruntergeladenen Programms. Der Workflow „Doku-Seite“ ersetzt app/ und version.json durch den neuesten Release.
+fs.writeFileSync(path.join(OUT, 'version.json'), JSON.stringify({ version: pkg.version }) + '\n');
 fs.writeFileSync(path.join(OUT, '.nojekyll'), '');
 console.log('Seite gebaut:', fs.readdirSync(OUT).join(', '));

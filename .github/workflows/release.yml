@@ -10,6 +10,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release
@@ -60,3 +61,9 @@ jobs:
         run: |
           gh release create "${{ steps.v.outputs.tag }}" dist/Smue-Programm.html Testergebnisse.json \
             --target "$GITHUB_SHA" --title "Smü-Programm ${{ steps.v.outputs.tag }}" --notes-file notizen.md
+      # Doku-Seite neu bauen, damit Online-Version und Versionscheck den neuen Release ausliefern
+      - name: Doku-Seite aktualisieren
+        if: steps.v.outputs.neu == 'ja'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run pages.yml -R "$GITHUB_REPOSITORY" --ref main
