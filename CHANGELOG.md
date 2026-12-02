@@ -1,6 +1,6 @@
 # Änderungen
 
-## Unveröffentlicht
+## 1.2.0 – 2. Dezember 2026
 
 - **Behoben:** Bei „Unit-Test schreiben“ mit Mutanten-Anteil 0 kostete ein übersehener Mutant trotzdem 0,5 Punkte. Jetzt gibt es die volle Punktzahl, wie der Anteil 0 sagt.
 - **Tests:** Neue Testklasse `k11_python_luecken.js` (38 Fälle): Zeitgrenze bei Endlosschleifen (im Schülercode, am fehlerhaften Code, im Mutanten), `input()`, Grenzwerte der Punkteregeln, Prüfregeln für Python-Fragen im Lehrer-Programm, HTML im Markdown, Nachrechnen bei Unit-Test-Aufgaben und wenn Python nicht startet.

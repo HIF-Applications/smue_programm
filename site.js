@@ -5,7 +5,7 @@ const R = p => fs.readFileSync(path.join(__dirname, p), 'utf8');
 const B64 = p => fs.readFileSync(path.join(__dirname, p)).toString('base64');
 const pkg = require('./package.json');
 const OUT = path.join(__dirname, '_site');
-const REPO = 'https://github.com/BAC-HTL/smue_programm';
+const REPO = 'https://github.com/HIF-Applications/smue_programm';
 const esc = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
 fs.rmSync(OUT, { recursive: true, force: true });

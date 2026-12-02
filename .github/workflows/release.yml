@@ -51,7 +51,7 @@ jobs:
         run: |
           v=$(node -p "require('./package.json').version")
           awk -v v="$v" '/^## /{p = (index($0, "## " v " ") == 1 || $0 == "## " v); next} p' CHANGELOG.md > notizen.md
-          node -e "const d=require('./tests/ergebnisse.json');require('fs').appendFileSync('notizen.md','\n**Tests:** '+(d.gesamt-d.fehler)+' von '+d.gesamt+' bestanden. Bericht: https://bac-htl.github.io/smue_programm/tests.html\n')"
+          node -e "const d=require('./tests/ergebnisse.json');require('fs').appendFileSync('notizen.md','\n**Tests:** '+(d.gesamt-d.fehler)+' von '+d.gesamt+' bestanden. Bericht: https://hif-applications.github.io/smue_programm/tests.html\n')"
           cp tests/ergebnisse.json Testergebnisse.json
       - name: Release und Tag anlegen
         if: steps.v.outputs.neu == 'ja'
