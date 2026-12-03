@@ -88,6 +88,7 @@ const body = `
 <div class="werk">
   <aside class="seitenleiste" id="einstellungen" aria-label="Einstellungen"></aside>
   <main class="spalte">
+    <div class="banner" id="update" hidden></div>
     <div class="banner" id="beispiel" hidden>
       <span>Das ist ein Beispiel-Test zum Ausprobieren.</span>
       <button class="btn klein" type="button" id="knopf-beispiel-neu">Eigenen Test beginnen</button>
@@ -122,6 +123,7 @@ ${pyTeile}
 <script>window.__SMU_FONTS={r:"${B64('fonts/pdf.ttf')}",b:"${B64('fonts/pdf-Bold.ttf')}"};</script>
 <script>${safe(R('src/export.js'))}</script>
 <script>${safe(R('src/hilfe.js'))}</script>
+<script>window.__SMU_VERSION="${VERSION}";</script>
 <script>${safe(R('src/master.js'))}</script>
 `;
 const full = `<!doctype html>

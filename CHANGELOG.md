@@ -1,7 +1,8 @@
 # Änderungen
 
-## Unveröffentlicht
+## 1.2.0 – 2. Dezember 2026
 
+- **Versionscheck beim Start:** Die heruntergeladene Datei fragt beim Start, ob es eine neuere geprüfte Version gibt, und zeigt dann oben einen Hinweis mit „Was ist neu?“, „Später“ und „Jetzt aktualisieren“. In Chrome und Edge schreibt das Programm die neue Version über die offene Datei (beim ersten Mal im Speichern-Dialog bestätigen, danach gemerkt) und startet neu. Entwurf und Unterlagen bleiben erhalten. In anderen Browsern kommt die neue Datei in den Download-Ordner. Ohne Internet und in der Online-Version passiert nichts. Online-Version und Versionscheck liefern immer den neuesten Release, nicht den ungeprüften Stand von `main`.
 - **Behoben:** Bei „Unit-Test schreiben“ mit Mutanten-Anteil 0 kostete ein übersehener Mutant trotzdem 0,5 Punkte. Jetzt gibt es die volle Punktzahl, wie der Anteil 0 sagt.
 - **Tests:** Neue Testklasse `k11_python_luecken.js` (38 Fälle): Zeitgrenze bei Endlosschleifen (im Schülercode, am fehlerhaften Code, im Mutanten), `input()`, Grenzwerte der Punkteregeln, Prüfregeln für Python-Fragen im Lehrer-Programm, HTML im Markdown, Nachrechnen bei Unit-Test-Aufgaben und wenn Python nicht startet.
 - **Python-Aufgaben mit NumPy, Pillow und Bildern:** Importiert eine Aufgabe `numpy` oder `PIL`, kommen die Pakete offline in die Schüler-Datei (rund 3 bzw. 1 MB, sonst nicht). Bilder und Datendateien lassen sich an eine Aufgabe anhängen und liegen beim Ausführen neben dem Code (`Image.open("frame_1.png")`), unverändert und im Dateibaum als Bild zu sehen. `zeige(feld)` und `display(bild)` zeigen Bilder in der Ausgabe an ihrer Stelle zwischen der `print`-Ausgabe, wie in Jupyter.
