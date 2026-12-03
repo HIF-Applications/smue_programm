@@ -6,6 +6,7 @@
   var KEY = 'smue:' + M.id;
   var app = document.getElementById('app');
   var Q = null, S = null, SECRET = '', timerId = 0, warned = {};
+  var LETZTES = null; /* mit Abgabe-Code: das signierte PDF dieser Sitzung, der Schlüssel selbst wird nie behalten */
   var openLeave = null, currentQ = null, guardBar = null, testMain = null, ignoreBlurUntil = 0, lastReturn = null;
   var watcher = 0, B = null, panelOpen = false, small = false, lastActive = 0, idleFrom = 0;
 
@@ -796,8 +797,10 @@
   function abschluss(pdf) {
     var weiter = function () {
       viewDone();
-      /* Das PDF wird sofort angeboten; der Knopf bleibt für den Fall, dass der Browser es blockiert. */
-      if (pdf) setTimeout(function () { pdfNow(); }, 300);
+      /* Das PDF wird sofort angeboten; der Knopf bleibt für den Fall, dass der Browser es blockiert.
+         Mit Abgabe-Code entsteht es erst, wenn die Lehrkraft den Code eingibt. */
+      if (M.abgabe) { var c = document.getElementById('abgabe-code'); if (c) c.focus(); }
+      else if (pdf) setTimeout(function () { pdfNow(); }, 300);
     };
     var fehlt = pyFehlt();
     if (!fehlt.length) return weiter();
@@ -884,16 +887,49 @@
             : [C.fmt(r.earned), h('span', { class: 'von', text: ' von ' + C.fmt(r.offen ? r.sofort : r.max) })]),
           h('div', { class: 'ergebnis-info' }, side)]),
         h('div', { class: 'ergebnis-aktion' }, [
-          h('button', { class: 'btn voll', type: 'button', id: 'pdf-holen', title: 'Speichert deine Auswertung als PDF im gewählten Speicherordner, sonst im Download-Ordner.', text: stufe() === 'quittung' ? 'Abgabebestätigung als PDF speichern' : 'PDF mit Auswertung speichern', onclick: function () { pdfNow(); } }),
+          M.abgabe && !LETZTES ? abgabeForm(msg) : h('button', { class: 'btn voll', type: 'button', id: 'pdf-holen', title: 'Speichert deine Auswertung als PDF im gewählten Speicherordner, sonst im Download-Ordner.', text: stufe() === 'quittung' ? 'Abgabebestätigung als PDF speichern' : 'PDF mit Auswertung speichern', onclick: function () { pdfNow(); } }),
           folderRow(), msg])]),
       M.scoreOnly || stufe() === 'quittung' ? null : h('div', { class: 'blatt' }, rows), protocolBox(), foot]));
+  }
+
+  /* Abgabe-Code: Die Lehrkraft tippt ihn am Platz ein. Aus ihm entsteht der Schlüssel, der das PDF signiert.
+     Danach wird der Schlüssel verworfen; ein weiteres PDF nach dem Neuladen braucht den Code noch einmal. */
+  function abgabeForm(msg) {
+    var input = h('input', { type: 'password', id: 'abgabe-code', 'aria-label': 'Abgabe-Code', placeholder: 'Abgabe-Code', autocomplete: 'off', spellcheck: 'false' });
+    var knopf = h('button', { class: 'btn voll', type: 'submit', id: 'abgabe-ok', text: 'Abgabe bestätigen' });
+    var err = h('span', { class: 'fehler', role: 'alert', id: 'abgabe-fehler' });
+    return h('form', { class: 'abgabe-form', onsubmit: function (e) {
+      e.preventDefault();
+      if (knopf.disabled || !input.value.trim()) return;
+      knopf.disabled = true; knopf.textContent = 'Wird bestätigt …'; err.textContent = '';
+      C.abgabeSchluessel(input.value, M.abgabe.salt, M.abgabe.runden).then(function (k) {
+        if (C.abgabePruefwert(k) !== M.abgabe.pruef) { k = ''; throw new Error('falsch'); }
+        input.value = '';
+        var p; try { p = makePdf(k); } catch (x) { p = Promise.reject(x); }
+        k = '';
+        return p;
+      }).then(function (folder) {
+        S.bestaetigt = S.bestaetigt || Date.now(); save();
+        viewDone();
+        var m = document.getElementById('pdf-meldung');
+        if (m) m.textContent = 'Abgabe bestätigt. ' + (folder ? 'Das PDF liegt im Ordner „' + folder + '“.' : 'Das PDF liegt in deinem Download-Ordner.');
+      }, function (x) {
+        knopf.disabled = false; knopf.textContent = 'Abgabe bestätigen';
+        err.textContent = x && x.message === 'falsch' ? 'Dieser Code stimmt nicht.' : 'Das PDF konnte nicht erstellt werden. Sag deiner Lehrkraft Bescheid und zeig ihr diese Seite.';
+        input.select();
+      });
+    } }, [
+      h('p', { class: 'hinweis', text: S.bestaetigt ? 'Deine Abgabe wurde schon bestätigt. Für ein weiteres PDF gibt die Lehrkraft den Abgabe-Code noch einmal ein.'
+        : 'Deine Abgabe ist gespeichert. Ruf deine Lehrkraft: Sie bestätigt sie mit dem Abgabe-Code, dann wird dein PDF gespeichert.' }),
+      h('div', { class: 'zeile' }, [input, knopf]), err]);
   }
 
   /* PDF erstellen und Ergebnis melden */
   function pdfNow() {
     var msg = document.getElementById('pdf-meldung');
     var p;
-    try { p = makePdf(); } catch (e) { p = Promise.reject(e); }
+    if (M.abgabe && !LETZTES) { var c = document.getElementById('abgabe-code'); if (c) c.focus(); return Promise.resolve(); }
+    try { p = M.abgabe ? saveBlob(LETZTES.blob, LETZTES.name) : makePdf(); } catch (e) { p = Promise.reject(e); }
     return p.then(function (folder) {
       if (msg) msg.textContent = folder ? 'Das PDF liegt im Ordner „' + folder + '“.' : 'Das PDF liegt in deinem Download-Ordner.';
     }, function () {
@@ -1023,7 +1059,8 @@
   }
 
   /* ---------- PDF ---------- */
-  function makePdf() {
+  function makePdf(schluessel) {
+    var key = M.abgabe ? schluessel : SECRET;
     var r = results();
     var J = window.jspdf.jsPDF, doc = new J({ unit: 'mm', format: 'a4' });
     doc.addFileToVFS('r.ttf', window.__SMU_FONTS.r); doc.addFont('r.ttf', 'S', 'normal');
@@ -1183,11 +1220,11 @@
     doc.setProperties({ title: M.title + ' – ' + fullName(), subject: 'Auswertung', author: M.teacher || '' });
     var clean = function (s) { return String(s).replace(/[äÄöÖüÜß]/g, function (c) { return { ä: 'ae', Ä: 'Ae', ö: 'oe', Ö: 'Oe', ü: 'ue', Ü: 'Ue', ß: 'ss' }[c]; }).normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, ''); };
     var name = 'Auswertung_' + clean(M.title).slice(0, 60) + '_' + clean(S.last).slice(0, 50) + '_' + clean(S.first).slice(0, 50) + '.pdf';
-    if (!SECRET) { doc.save(name); return Promise.resolve(null); }
+    if (!key) { doc.save(name); return Promise.resolve(null); }
     /* Prüfdaten: alle Rohdaten und zwei Signaturen. Sie liegen in einem eigenen PDF-Objekt und bleiben beim Lesen unsichtbar. */
     var pruef = C.b64Text(JSON.stringify({ v: 1, test: M.id, fp: selfPrint(), first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt,
-      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct } }));
-    var block = C.pruefBlock(pruef, C.hmac(SECRET, pruef));
+      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, bestaetigt: M.abgabe ? Date.now() : undefined, shown: { earned: r.earned, max: r.max, pct: r.pct } }));
+    var block = C.pruefBlock(pruef, C.hmac(key, pruef));
     doc.internal.events.subscribe('postPutResources', function () {
       doc.internal.newObject();
       doc.internal.out('<</Length ' + block.length + '>>');
@@ -1196,8 +1233,10 @@
       doc.internal.out('endstream');
       doc.internal.out('endobj');
     });
-    var bytes = C.siegeln(new Uint8Array(doc.output('arraybuffer')), SECRET);
-    return saveBlob(new Blob([bytes], { type: 'application/pdf' }), name);
+    var bytes = C.siegeln(new Uint8Array(doc.output('arraybuffer')), key);
+    var blob = new Blob([bytes], { type: 'application/pdf' });
+    if (M.abgabe) LETZTES = { blob: blob, name: name };
+    return saveBlob(blob, name);
   }
 
   /* ---------- Fensterwechsel ---------- */
