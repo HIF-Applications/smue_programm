@@ -611,6 +611,46 @@
     ik.set(msg, 64); ok.set(sha256(ik), 64);
     return hex(sha256(ok));
   }
+  /* ---------- Abgabe-Code: Die Lehrkraft bestätigt jede Abgabe mit einem generierten Code ----------
+     Aus dem Code wird mit PBKDF2-HMAC-SHA256 (600 000 Runden) der Schlüssel abgeleitet, der das Schüler-PDF signiert.
+     Der Code steht nirgends in der Schüler-Datei, nur Salz, Rundenzahl und ein kurzer Prüfwert gegen Tippfehler.
+     8 Zeichen aus 31 (ohne I, L, O, 0, 1) sind rund 8,5 · 10^11 Möglichkeiten: Durchprobieren dauert Jahre. */
+  var CODE_ZEICHEN = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', ABGABE_RUNDEN = 600000;
+  function abgabeCodeNeu() {
+    var z = new Uint8Array(8), s = '';
+    for (var i = 0; i < 8; i++) {
+      do { crypto.getRandomValues(z.subarray(i, i + 1)); } while (z[i] >= 248); /* 248 = 8 · 31: gleich verteilt */
+      s += CODE_ZEICHEN[z[i] % 31] + (i === 3 ? '-' : '');
+    }
+    return s;
+  }
+  /* Groß/klein, Leerzeichen und Bindestrich egal */
+  function codeNorm(s) { return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function pbkdf2Js(pass, salt, runden) {
+    /* Ersatz ohne crypto.subtle; liefert dasselbe Ergebnis, ist aber deutlich langsamer */
+    if (pass.length > 64) pass = sha256(pass);
+    var ik = new Uint8Array(96), ok = new Uint8Array(96), i;
+    for (i = 0; i < 64; i++) { var b = i < pass.length ? pass[i] : 0; ik[i] = b ^ 0x36; ok[i] = b ^ 0x5c; }
+    var hm = function (msg) {
+      var a = new Uint8Array(64 + msg.length); a.set(ik.subarray(0, 64)); a.set(msg, 64);
+      ok.set(sha256(a), 64); return sha256(ok);
+    };
+    var s1 = new Uint8Array(salt.length + 4); s1.set(salt); s1[salt.length + 3] = 1;
+    var u = hm(s1), t = u.slice();
+    for (var r = 1; r < runden; r++) { u = hm(u); for (i = 0; i < 32; i++) t[i] ^= u[i]; }
+    return t;
+  }
+  function abgabeSchluessel(code, saltHex, runden) {
+    var pass = utf8(codeNorm(code)), salt = new Uint8Array(saltHex.match(/../g).map(function (x) { return parseInt(x, 16); }));
+    var sub = typeof crypto !== 'undefined' && crypto.subtle;
+    var weg = sub ? sub.importKey('raw', pass, 'PBKDF2', false, ['deriveBits']).then(function (k) {
+      return sub.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: salt, iterations: runden }, k, 256);
+    }).then(function (b) { return new Uint8Array(b); }) : Promise.reject(new Error('kein subtle'));
+    return weg.catch(function () { return pbkdf2Js(pass, salt, runden); }).then(hex);
+  }
+  /* Kurzer Prüfwert gegen Tippfehler der Lehrkraft (64 Bit) */
+  function abgabePruefwert(schluessel) { return hmac(schluessel, 'smue-abgabe-pruefwert').slice(0, 16); }
+
   function b64Text(s) { return b64FromBytes(utf8(s)); }
   function textB64(b) { return new TextDecoder().decode(bytesFromB64(b)); }
 
@@ -735,6 +775,7 @@
     roundHalf: roundHalf, partialPoints: partialPoints, numReadings: numReadings, fmt: fmt, norm: norm, textMatches: textMatches, showSolution: showSolution, typed: typed, loesungInfo: loesungInfo, parseNum: parseNum,
     parseCloze: parseCloze, gapsOf: gapsOf, tableGaps: tableGaps, tableChoices: tableChoices, choiceList: choiceList, maxPoints: maxPoints, isAnswered: isAnswered,
     grade: grade, gradeRevealed: gradeRevealed, gradeLabel: gradeLabel, hash: hash, seal: seal, unseal: unseal,
+    abgabeCodeNeu: abgabeCodeNeu, codeNorm: codeNorm, abgabeSchluessel: abgabeSchluessel, pbkdf2Js: pbkdf2Js, abgabePruefwert: abgabePruefwert, ABGABE_RUNDEN: ABGABE_RUNDEN,
     sha256: sha256, hex: hex, hmac: hmac, b64Text: b64Text, textB64: textB64, fingerprint: fingerprint, pruefBlock: pruefBlock, pruefStelle: pruefStelle, siegeln: siegeln, pruefen: pruefen, utf8: utf8
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

@@ -240,7 +240,7 @@
       <li>Lass alle die Datei in Chrome oder Edge öffnen. Mit „Nur Chrome oder Edge“ (Standard) startet der Test in anderen Browsern nicht, Schüler sehen dann eine Anleitung. Der Safe Exam Browser ist erlaubt.</li>
       <li>Sag den Startcode an, falls du einen vergeben hast.</li>
       <li>Schüler tragen ihren Namen ein und klicken auf „Test starten“. Ab dann läuft die Zeit.</li>
-      <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf.</li>
+      <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf. Mit „Abgabe mit Abgabe-Code bestätigen“ ruft dich der Schüler stattdessen an den Platz: Du tippst den Abgabe-Code ein, erst dann entsteht das PDF.</li>
       <li>Sammle die PDFs im Original ein, zum Beispiel über Moodle oder per E-Mail. Ausdrucke und „Als PDF drucken“ sind nicht prüfbar. Wirf gleich einen Blick auf die Ergebnisseite, dort siehst du auch die Zahl der Protokolleinträge.</li>
       <li>Soll eine weitere Person am selben Computer arbeiten, klicke auf „Für die nächste Person freigeben“ und gib die Lehrer-PIN ein. Im selben Browser läuft immer nur ein Durchgang gleichzeitig. Sonst sieht die nächste Person das Ergebnis der vorherigen.</li>
     </ol>
@@ -264,6 +264,17 @@
       </tbody>
     </table></div>
 
+    <h3>Abgabe mit Abgabe-Code bestätigen</h3>
+    <p>Ohne diese Option liegt der Schlüssel, mit dem jedes Schüler-PDF signiert wird, in der Schüler-Datei. Wer sich sehr gut auskennt, kann ihn auslesen und ein verändertes PDF neu signieren. Mit der Option gibt es diesen Schlüssel in der Schüler-Datei nicht mehr:</p>
+    <ul>
+      <li>Beim Einschalten erzeugt das Programm einen zufälligen Abgabe-Code mit 8 Zeichen, zum Beispiel <code>K7MQ-4TXR</code>. „Neuer Code“ erzeugt einen anderen.</li>
+      <li>Nach der Abgabe sieht der Schüler seine Punkte und ein Feld für den Code. Du tippst ihn am Platz ein, Groß- und Kleinschreibung und der Bindestrich sind egal. Erst dann wird das PDF signiert und gespeichert. Ist die Zeit abgelaufen, gilt dasselbe.</li>
+      <li>Aus dem Code wird der Schlüssel berechnet, absichtlich langsam (PBKDF2 mit 600 000 Runden). Durchprobieren aller Codes dauert Jahre. Der Code steht nur im Entwurf und in der Kontrolldatei.</li>
+      <li>Das Programm vergisst den Schlüssel sofort wieder. Lädt der Schüler die Seite neu und braucht das PDF noch einmal, gibst du den Code erneut ein.</li>
+      <li>Tippe den Code so, dass niemand zusieht. Ein Schüler, der die Schüler-Datei vorher umbaut, könnte die Eingabe mitschreiben. Ganz verhindern lässt sich das nicht, weil der Test ohne Internet läuft. Ein neuer Code für jeden Test begrenzt den Schaden.</li>
+      <li>In der Vorschau wird kein Code abgefragt. Die Lehrer-PIN zum Freigeben für die nächste Person bleibt wie bisher.</li>
+    </ul>
+
     <h3>Abgaben prüfen</h3>
     <p>Beim Erzeugen entstehen zwei Dateien: die Schüler-Datei und eine Kontrolldatei mit der Endung <code>_Kontrolle.json</code>. Gib die Kontrolldatei nie weiter und bewahre sie gut auf. Sie enthält die Lösungen und den Schlüssel zum Prüfen. Ohne sie lassen sich die Abgaben nicht prüfen, und sie kann nicht wiederhergestellt werden.</p>
     <h4>Was steckt in der Kontrolldatei?</h4>
@@ -271,7 +282,7 @@
       <thead><tr><th>Inhalt</th><th>Wozu</th></tr></thead>
       <tbody>
         <tr><td>Kennung des Tests</td><td>Ein PDF aus einem anderen Test wird als „anderer Test“ erkannt.</td></tr>
-        <tr><td>Schlüssel</td><td>Jedes Schüler-PDF wird bei der Abgabe damit signiert. So fällt auf, wenn ein PDF nachträglich verändert wurde.</td></tr>
+        <tr><td>Schlüssel</td><td>Jedes Schüler-PDF wird bei der Abgabe damit signiert. So fällt auf, wenn ein PDF nachträglich verändert wurde. Mit Abgabe-Code steht hier zusätzlich der Code.</td></tr>
         <tr><td>Fingerabdruck der Schüler-Datei</td><td>Zeigt, ob jemand an der HTML-Datei etwas verändert hat.</td></tr>
         <tr><td>Fragen mit Lösungen</td><td>Damit rechnet das Programm die Punkte aus den Antworten im PDF selbst nach und zeigt die Einzelauswertung.</td></tr>
         <tr><td>Erlaubte Zeit und Notenschlüssel</td><td>Für den Status „auffällig“ und die Note.</td></tr>
@@ -295,7 +306,7 @@
         <tr><td>anderer Test</td><td>Das PDF gehört nicht zu dieser Kontrolldatei. Stammt es aus demselben Entwurf (Vorschau oder früher erzeugte Schüler-Datei), stehen Antworten und Punkte trotzdem unter „Antworten“, bewertet mit den Lösungen dieser Kontrolldatei. Das ist nur zur Ansicht: Echtheit ist nicht geprüft, eine Note gibt es nicht.</td></tr>
       </tbody>
     </table></div>
-    <p>Wichtig: Veränderungen werden erkannt, aber nicht verhindert. Der Schlüssel muss auf dem Gerät der Schüler liegen, weil der Test ohne Internet läuft. Wer sehr gute Kenntnisse hat, könnte ihn auslesen. Lass die Schüler ihr PDF deshalb möglichst gleich nach der Abgabe hochladen.</p>
+    <p>Wichtig: Veränderungen werden erkannt, aber nicht verhindert. Ohne Abgabe-Code muss der Schlüssel auf dem Gerät der Schüler liegen, weil der Test ohne Internet läuft. Wer sehr gute Kenntnisse hat, könnte ihn auslesen. Lass die Schüler ihr PDF deshalb möglichst gleich nach der Abgabe hochladen, oder schalte „Abgabe mit Abgabe-Code bestätigen“ ein.</p>
 
     <h3>Gut zu wissen</h3>
     <ul>

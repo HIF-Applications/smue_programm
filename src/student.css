@@ -197,3 +197,7 @@ body.u-zieht, body.u-zieht * { cursor: col-resize !important; user-select: none;
 }
 .ide-anhang { padding: 10px; overflow: auto; height: 100%; box-sizing: border-box; }
 .ide-anhang img { display: block; max-width: 100%; height: auto; image-rendering: pixelated; border: 1px solid var(--linie); }
+
+/* Abgabe-Code: Die Lehrkraft bestätigt die Abgabe am Platz */
+.abgabe-form { display: grid; gap: 8px; flex: 1 1 100%; }
+.abgabe-form input { font-family: Consolas, "Cascadia Mono", "DejaVu Sans Mono", monospace; letter-spacing: .08em; text-transform: uppercase; max-width: 16em; }

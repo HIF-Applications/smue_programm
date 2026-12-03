@@ -41,6 +41,8 @@
     sperre: 'Fragen lassen sich nicht kopieren, Antworten nicht einfügen. Versuche stehen trotzdem im Protokoll.',
     startcode: 'Die Fragen sind verschlüsselt, bis der Code eingegeben wird. Du sagst ihn zu Beginn an. Groß- und Kleinschreibung ist egal.',
     pin: 'Nach der Abgabe ist der Test in diesem Browser gesperrt. Mit der PIN gibst du ihn für die nächste Person frei.',
+    'abgabe-an': 'Nach der Abgabe tippst du am Platz den Abgabe-Code ein, erst dann entsteht das PDF. Der Code ist der Schlüssel für die Signatur und steht nicht in der Schüler-Datei. So kann niemand eine Abgabe nachträglich verändern oder fälschen.',
+    'abgabe-code-neu': 'Erzeugt einen neuen zufälligen Code. Gilt für Schüler-Dateien, die du danach erzeugst; ältere Dateien brauchen ihren alten Code.',
     noten: 'Zeigt zusätzlich zu den Punkten eine Note von 1 bis 5. Ohne Haken sehen Schüler nur Punkte und Prozent.'
   };
   var SUFFIX = [
