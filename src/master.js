@@ -4,7 +4,7 @@
   var STORE = 'smue-master-entwurf';
   var TYPES = {
     text: 'Kurzantwort', number: 'Zahl', single: 'Eine richtige Antwort',
-    multi: 'Mehrere richtige Antworten', tf: 'Richtig oder falsch', cloze: 'Lückentext', table: 'Tabelle ausfüllen', python: 'Python (Code oder Unit-Test)'
+    multi: 'Mehrere richtige Antworten', tf: 'Richtig oder falsch', cloze: 'Lückentext', table: 'Tabelle ausfüllen', python: 'Python (Code oder Unit-Test)', megacard: 'MegaCard (C mit Simulator)'
   };
   var seq = Date.now() % 100000;
   function uid() { return 'q' + (++seq).toString(36); }
@@ -19,6 +19,13 @@
         testsZeigen: false, muster: 'def ist_schaltjahr(jahr):\n    return jahr % 4 == 0 and (jahr % 100 != 0 or jahr % 400 == 0)\n' };
     }
   };
+  /* Vorlage einer MegaCard-Aufgabe: ein Rahmen, gefüllt und mit LED L0, solange S0 gedrückt ist */
+  var MC_START = '#include <avr/io.h>\n#include <util/delay.h>\n#include "megalib/display/display_draw.h"\n\nint main(void)\n{\n\tDDRA &= ~0x0F;   // Taster S0 bis S3 als Eingang\n\tPORTA |= 0x0F;   // mit Pull-up\n\tDDRC = 0xFF;     // LEDs als Ausgang\n\tdisplay_draw_init(128, 64, 0, 0);\n\n\twhile (1)\n\t{\n\t\tdisplay_clear_rect(0, 0, 128, 64, true);\n\t\t// Dein Code\n\n\t\tdisplay_draw_show();\n\t\t_delay_ms(20);\n\t}\n}\n';
+  function mcStandard() {
+    return { start: MC_START, dateien: '', ablauf: '0.5 prüfen Nicht gedrückt\n1 S0 drücken\n1.5 prüfen S0 gedrückt\n2 S0 loslassen\n2.5 prüfen Wieder losgelassen\n',
+      muster: MC_START.replace('\t\t// Dein Code\n', '\t\tif (!(PINA & (1 << 0)))\n\t\t{\n\t\t\tdisplay_draw_rect(44, 22, 40, 20, true);\n\t\t\tPORTC = 0x01;\n\t\t}\n\t\telse\n\t\t{\n\t\t\tdisplay_draw_rect(44, 22, 40, 20, false);\n\t\t\tPORTC = 0x00;\n\t\t}\n'),
+      soll: [], sollFuer: '', leds: true, zeigen: true, punkteZeigen: true, vervoll: true };
+  }
   function newQuestion(type) {
     var q = { id: uid(), type: type, prompt: '', points: type === 'multi' || type === 'cloze' ? 2 : 1 };
     if (type !== 'cloze') q.md = true; /* neue Fragen: Text mit Markdown */
@@ -27,6 +34,7 @@
     if (type === 'single' || type === 'multi') q.options = [{ text: '', correct: false }, { text: '', correct: false }, { text: '', correct: false }];
     if (type === 'tf') q.answer = true;
     if (type === 'python') { q.points = 4; q.py = PY_STANDARD.code(); }
+    if (type === 'megacard') { q.points = 4; q.mc = mcStandard(); }
     if (type === 'cloze') { q.caseSensitive = false; q.typo = false; }
     if (type === 'table') { q.points = 2; q.caseSensitive = false; q.typo = false; var t = truthTable(2); q.table = t.table; q.choices = t.choices; }
     return q;
@@ -56,7 +64,7 @@
 
   function emptyDraft() {
     return { sample: false, title: '', subject: '', cls: '', teacher: '', minutes: 20, startCode: '', pin: pin(),
-      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, pdfMode: 'voll', abgabeAn: false, abgabeCode: '',
+      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, zwischen: true, lehrercode: false, pdfMode: 'voll',
       grading: { on: false, thresholds: [88, 75, 63, 50] }, questions: [] };
   }
   function sampleDraft() {
@@ -90,6 +98,11 @@
       return !!y && ['dateien', 'start', 'fix', 'muster'].every(function (k) { return typeof y[k] === 'string'; }) && Array.isArray(y.mutanten) &&
         y.mutanten.every(function (m) { return m && typeof m.name === 'string' && typeof m.dateien === 'string'; }) && (y.anteil === undefined || typeof y.anteil === 'number');
     }
+    if (q.type === 'megacard') {
+      var c = q.mc;
+      return !!c && ['start', 'dateien', 'muster', 'ablauf'].every(function (k) { return typeof c[k] === 'string'; }) && Array.isArray(c.soll) &&
+        c.soll.every(function (s) { return s && typeof s.name === 'string' && typeof s.bild === 'string' && typeof s.zeit === 'number' && typeof s.portc === 'number'; });
+    }
     if (q.type === 'table') {
       var t = q.table;
       return !!t && strings(t.head) && t.head.length >= 1 && t.head.length <= MAX_COLS && Array.isArray(t.rows) && t.rows.length >= 1 && t.rows.length <= MAX_ROWS &&
@@ -106,6 +119,7 @@
       d[k] = typeof d[k] === 'string' ? String(raw[k]) : typeof d[k] === 'number' ? (Number(raw[k]) || 0) : !!raw[k];
     });
     if (['voll', 'punkte', 'ohne', 'quittung'].indexOf(d.pdfMode) < 0) d.pdfMode = 'voll';
+    if (raw.abgabeAn === true && raw.lehrercode === undefined) d.lehrercode = true; /* „Abgabe-Code“ aus 1.3.0 */
     d.questions = raw.questions;
     var g = raw.grading;
     if (g && Array.isArray(g.thresholds) && g.thresholds.length === 4) d.grading = { on: !!g.on, thresholds: g.thresholds.map(Number) };
@@ -131,9 +145,11 @@
       };
     });
   }
+  /* Unterlage: PDF (data = Base64, beginnt mit JVBER) oder eine HTML-Seite (art 'html', data = Base64 des Texts),
+     etwa die megalib-Doku als eine Datei. HTML läuft bei Schülern in einem abgeschotteten Rahmen. */
   function cleanDocs(a) {
-    return Array.isArray(a) ? a.filter(function (d) { return d && typeof d.name === 'string' && typeof d.data === 'string' && /^JVBER/.test(d.data); })
-      .map(function (d) { return { name: d.name.slice(0, 60), data: d.data }; }) : [];
+    return Array.isArray(a) ? a.filter(function (d) { return d && typeof d.name === 'string' && typeof d.data === 'string' && (d.art === 'html' ? /^[A-Za-z0-9+/=]+$/.test(d.data) : /^JVBER/.test(d.data)); })
+      .map(function (d) { var c = { name: d.name.slice(0, 60), data: d.data }; if (d.art === 'html') c.art = 'html'; return c; }) : [];
   }
   function saveDocs() { docsDb('readwrite', function (s) { s.put(DOCS, 'docs'); }).catch(function () { /* nur im Speicher */ }); }
   function docBytes(d) { return Math.floor(d.data.length * 3 / 4); }
@@ -223,28 +239,22 @@
         bindCheck('fenster', D, 'logBlur', 'Auffälliges Verhalten mit Uhrzeit protokollieren'),
         bindCheck('vollbild', D, 'fullscreen', 'Test im Vollbild erzwingen'),
         bindCheck('nur-chrome', D, 'browserCheck', 'Nur in Chrome oder Edge starten'),
+        bindCheck('sicherung', D, 'zwischen', 'Sicherungsdatei verlangen: Antworten laufend auf der Festplatte speichern (übersteht Absturz und Inkognito-Modus)'),
+        bindCheck('lehrercode', D, 'lehrercode', 'Abgabe mit Lehrer-Code bestätigen: Nach dem Abgeben tippst du am Schüler-Gerät einen Code ein, erst dann gibt es Ergebnis und PDF'),
         bindCheck('sperre', D, 'lock', 'Kopieren, Einfügen und Rechtsklick sperren'),
         h('p', { class: 'hinweis', text: 'Protokolliert wird, was im Testfenster passiert. Welche Seiten oder Programme außerhalb offen sind, kann ein Browser nicht sehen.' }),
         field('startcode', 'Startcode (optional)', bindText('startcode', D, 'startCode', { autocomplete: 'off' }), 'Ohne diesen Code sehen Schüler die Fragen nicht. Du sagst ihn zu Beginn an.'),
-        field('pin', 'Lehrer-PIN', bindText('pin', D, 'pin', { autocomplete: 'off' }), 'Gibt einen Computer für die nächste Person frei.'),
-        bindCheck('abgabe-an', D, 'abgabeAn', 'Abgabe mit Abgabe-Code bestätigen', function () {
-          if (D.abgabeAn && C.codeNorm(D.abgabeCode).length !== 8) { D.abgabeCode = C.abgabeCodeNeu(); persist(); }
-          renderSettings();
-        }),
-        D.abgabeAn ? h('div', { class: 'feld' }, [h('span', { class: 'etikett', text: 'Abgabe-Code' }),
-          h('div', { class: 'zeile' }, [h('b', { class: 'abgabe-code', id: 'abgabe-code-anzeige', text: D.abgabeCode }),
-            h('button', { class: 'btn klein still', type: 'button', id: 'abgabe-code-neu', text: 'Neuer Code', onclick: function () { D.abgabeCode = C.abgabeCodeNeu(); persist(); renderSettings(); } })]),
-          h('span', { class: 'hinweis', text: 'Nach der Abgabe tippst du diesen Code am Platz ein, erst dann entsteht das PDF. Er steht nicht in der Schüler-Datei, ohne ihn lässt sich keine Abgabe fälschen. Gib ihn nicht weiter.' })]) : null]),
-      h('section', { class: 'blatt tafel', id: 'unterlagen' }, [h('h2', { text: 'Unterlagen (PDF)' }),
-        h('p', { class: 'hinweis', text: 'Schüler können diese PDFs während des Tests neben den Fragen öffnen, mit Suche und Inhaltsverzeichnis.' }),
+        field('pin', 'Lehrer-PIN', bindText('pin', D, 'pin', { autocomplete: 'off' }), 'Gibt einen Computer für die nächste Person frei.')]),
+      h('section', { class: 'blatt tafel', id: 'unterlagen' }, [h('h2', { text: 'Unterlagen (PDF oder HTML)' }),
+        h('p', { class: 'hinweis', text: 'Schüler können diese Unterlagen während des Tests neben den Fragen öffnen: PDFs mit Suche und Inhaltsverzeichnis, HTML-Seiten (z. B. die megalib-Doku als eine Datei) zum Herumklicken. Aus HTML-Seiten dürfen Schüler Text kopieren und in ihren Code einfügen.' }),
         DOCS.length ? h('ul', { class: 'unterlagen-liste' }, DOCS.map(function (d, i) {
           return h('li', { class: 'zeile' }, [
             h('input', { type: 'text', value: d.name, 'aria-label': 'Name der Unterlage', maxlength: 60, oninput: function (e) { d.name = e.target.value; saveDocs(); } }),
-            h('span', { class: 'hinweis', text: mb(docBytes(d)) }),
+            h('span', { class: 'hinweis', text: (d.art === 'html' ? 'HTML · ' : '') + mb(docBytes(d)) }),
             h('button', { class: 'btn klein still', type: 'button', text: 'Entfernen', onclick: function () { DOCS.splice(i, 1); saveDocs(); renderSettings(); } })]);
         })) : null,
-        h('button', { class: 'btn klein', type: 'button', id: 'knopf-pdf-dazu', text: 'PDF hinzufügen', onclick: function () { pdfInput.click(); } }),
-        DOCS.length ? h('p', { class: 'hinweis', text: 'Die Schüler-Datei wird dadurch etwa ' + mb(DOCS.reduce(function (s, d) { return s + d.data.length; }, 0) + 1450000) + ' größer.' }) : null]),
+        h('button', { class: 'btn klein', type: 'button', id: 'knopf-pdf-dazu', text: 'Unterlage hinzufügen', onclick: function () { pdfInput.click(); } }),
+        DOCS.length ? h('p', { class: 'hinweis', text: 'Die Schüler-Datei wird dadurch etwa ' + mb(DOCS.reduce(function (s, d) { return s + d.data.length; }, 0) + (DOCS.some(function (d) { return d.art !== 'html'; }) ? 1450000 : 0)) + ' größer.' }) : null]),
       h('section', { class: 'blatt tafel' }, [h('h2', { text: 'Bewertung' }),
         bindCheck('noten', g, 'on', 'Note nach Notenschlüssel anzeigen', renderSettings),
         g.on ? h('p', { class: 'hinweis', text: 'Grenzen in Prozent der Gesamtpunkte, darunter Note 5.' }) : null,
@@ -542,6 +552,57 @@
       }), aus];
   }
 
+  /* ---------- MegaCard-Aufgabe (C): Schüler schreiben main.c, megasim-web vergleicht Prüfpunkte mit der Musterlösung ---------- */
+  function mcSollFuer(y) { return C.hash(JSON.stringify([y.muster, y.ablauf, y.dateien, megasimVersion()])); }
+  function megasimVersion() { return window.MEGASIM ? window.MEGASIM.version + '/' + window.MEGASIM.megalib : ''; }
+  function megacardEditor(q) {
+    var p = 'q-' + q.id, y = q.mc, aus = h('div', { id: p + '-mc-ergebnis', class: 'py-pruefung mc-lehrer', 'aria-live': 'polite' });
+    function haken(id, an, text, setzen) {
+      return h('div', { class: 'schalter' }, [h('label', { class: 'haken' }, [h('input', { type: 'checkbox', id: id, checked: an, onchange: function (e) { setzen(e.target.checked); persist(); } }), h('span', { text: text })])]);
+    }
+    function sollZeigen() {
+      var aktuell = y.soll.length && y.sollFuer === mcSollFuer(y);
+      return h('div', { id: p + '-mc-soll', class: 'mc-soll-lehrer' }, [
+        h('p', { class: 'hinweis', text: !y.soll.length ? 'Noch keine Sollbilder. Sie entstehen aus der Musterlösung.' : aktuell ? y.soll.length + ' Sollbilder, passend zur Musterlösung:' : 'Die Sollbilder passen nicht mehr zu Musterlösung, Dateien oder Ablauf. Bitte neu erzeugen.' }),
+        h('div', { class: 'mc-paar' }, y.soll.map(function (s) {
+          return h('div', {}, [h('span', { class: 'k', text: s.name + ' (' + C.fmt(s.zeit) + ' s' + (y.leds ? ', LEDs ' + ('00000000' + s.portc.toString(2)).slice(-8) : '') + ')' }), window.SMU_MEGACARD.bild(C.mcBytes(s.bild), 1, y.leds ? s.portc : null)]);
+        }))]);
+    }
+    var sollBox = h('div', {}, [sollZeigen()]);
+    var knopf = h('button', { class: 'btn klein', type: 'button', id: p + '-mc-erzeugen', text: 'Sollbilder erzeugen und Aufgabe testen', onclick: function () {
+      aus.textContent = '';
+      var zeile = function (ok, text) { aus.append(h('div', { class: ok ? 'gut' : 'schlecht', text: (ok ? '✓ ' : '✗ ') + text })); };
+      if (!window.MEGASIM) { zeile(false, 'Der Simulator fehlt in diesem Lehrer-Programm.'); return; }
+      var a = C.mcAblauf(y.ablauf);
+      if (a.fehler.length) { a.fehler.forEach(function (f) { zeile(false, f); }); return; }
+      var l = C.mcLauf(q, y.muster, window.MEGASIM);
+      if (!l.uebersetzt) { zeile(false, 'Die Musterlösung lässt sich nicht übersetzen:'); aus.append(h('pre', { class: 'py-aus', text: l.fehler })); return; }
+      if (l.absturz) { zeile(false, 'Die Musterlösung stürzt ab: ' + l.absturz); return; }
+      y.soll = l.ergebnisse.map(function (e) { return { name: e.name, zeit: e.zeit, bild: C.mcB64(e.bild), portc: e.portc }; });
+      y.sollFuer = mcSollFuer(y); persist();
+      sollBox.textContent = ''; sollBox.append(sollZeigen());
+      var leer = y.soll.filter(function (s) { return !C.mcBytes(s.bild).some(function (b) { return b; }); }).length;
+      zeile(true, 'Musterlösung: ' + y.soll.length + ' Sollbilder erzeugt' + (leer ? ', davon ' + leer + ' mit leerem Display' : '') + '.');
+      var v = C.mcPruefen(q, y.start, window.MEGASIM);
+      zeile(v.punkte === 0, 'Vorlage: ' + (v.uebersetzt ? v.gleich + ' von ' + v.anzahl + ' Prüfpunkten stimmen schon, ' + C.fmt(v.punkte) + ' Punkte' : 'lässt sich nicht übersetzen') + (v.punkte ? ' – schon die Vorlage bringt Punkte' : ''));
+      /* Zeigen alle Prüfpunkte dasselbe, prüft der Ablauf nur ein Bild (oft fehlt ein Tastendruck oder der Pull-up) */
+      if (y.soll.length > 1 && y.soll.every(function (s) { return s.bild === y.soll[0].bild && (!y.leds || s.portc === y.soll[0].portc); }))
+        zeile(false, 'Alle Prüfpunkte zeigen dasselbe. Wirken die Taster in der Musterlösung (Eingang mit Pull-up)?');
+    } });
+    return [
+      field(p + '-mc-start', 'Vorlage main.c (sehen die Schüler)', codeFeld(p + '-mc-start', y.start, 14, function (v) { y.start = v; })),
+      field(p + '-mc-dateien', 'Weitere Dateien (sehen die Schüler, nur lesen, optional)', codeFeld(p + '-mc-dateien', y.dateien, 5, function (v) { y.dateien = v; }),
+        'Jede Datei beginnt mit einer Zeile "// === datei: name.c ===", z. B. Bilder als Tabellen in bilder.c und bilder.h. Die megalib ist immer dabei: #include "megalib/display/display_draw.h".'),
+      field(p + '-mc-muster', 'Musterlösung main.c (nur im Lehrer-Programm, aus ihr entstehen die Sollbilder)', codeFeld(p + '-mc-muster', y.muster, 14, function (v) { y.muster = v; })),
+      field(p + '-mc-ablauf', 'Ablauf und Prüfpunkte', codeFeld(p + '-mc-ablauf', y.ablauf, 6, function (v) { y.ablauf = v; }),
+        'Je Zeile eine Zeit in Sekunden und was passiert: „1 prüfen Start“ vergleicht das Display mit der Musterlösung, „1.2 S0 drücken“, „1.5 S0 loslassen“, „2 poti 512“ (0 bis 1023). Taster wirken wie auf der Karte nur mit Pull-up. Punkte: Anteil der Prüfpunkte, die genau stimmen.'),
+      haken(p + '-mc-leds', !!y.leds, 'Auch die LEDs (PORTC) vergleichen', function (v) { y.leds = v; }),
+      haken(p + '-mc-zeigen', y.zeigen !== false, 'Sollbilder und Ablauf den Schülern zeigen („So soll es aussehen“)', function (v) { y.zeigen = v; }),
+      haken(p + '-mc-punkte', y.punkteZeigen !== false, 'Beim Vergleichen der Prüfpunkte die Punkte zeigen', function (v) { y.punkteZeigen = v; }),
+      haken(p + '-mc-vervoll', y.vervoll !== false, 'Autovervollständigung für Schüler (megalib, Register, eigene Namen)', function (v) { y.vervoll = v; }),
+      h('div', {}, [knopf]), aus, sollBox];
+  }
+
   /* Markdown im Fragetext: Schalter und Vorschau unter dem Textfeld */
   function mdVorschau(q) {
     var box = document.getElementById('q-' + q.id + '-md-vorschau');
@@ -580,6 +641,7 @@
         }))];
       case 'table': return tableEditor(q);
       case 'python': return pythonEditor(q);
+      case 'megacard': return megacardEditor(q);
       case 'cloze':
         return [h('div', { class: 'schalter' }, [bindCheck(p + '-gk', q, 'caseSensitive', 'Groß- und Kleinschreibung beachten'), bindCheck(p + '-typo', q, 'typo', 'Einen Tippfehler dulden')])];
     }
@@ -657,7 +719,6 @@
     if (!D.title.trim()) g.push('Gib dem Test einen Titel.');
     if (!(D.minutes >= 1 && D.minutes <= 600)) g.push('Die Zeit muss zwischen 1 und 600 Minuten liegen.');
     if (!String(D.pin || '').trim()) g.push('Lege eine Lehrer-PIN fest.');
-    if (D.abgabeAn && C.codeNorm(D.abgabeCode).length !== 8) g.push('Erzeuge einen Abgabe-Code („Neuer Code“).');
     if (D.single && !(Number.isInteger(D.skipZahl) && D.skipZahl >= 0 && D.skipZahl <= 99)) g.push('Die Anzahl fürs Überspringen muss eine ganze Zahl von 0 bis 99 sein.');
     if (D.pruefAn && !(Number.isInteger(D.pruefZahl) && D.pruefZahl >= 1 && D.pruefZahl <= 99)) g.push('Die Anzahl der Prüfungen muss eine ganze Zahl von 1 bis 99 sein.');
     if (!D.questions.length) g.push('Lege mindestens eine Frage an.');
@@ -695,6 +756,14 @@
         if (!Object.keys(C.pyDateien(q.py.fix)).length) e.push('Trag die reparierten Dateien ein (mit "# === datei: … ===").');
         if (q.py.mutanten.some(function (m) { return !Object.keys(C.pyDateien(m.dateien)).length; })) e.push('Jeder Mutant braucht mindestens eine Datei.');
       }
+      if (q.type === 'megacard') {
+        var ab = C.mcAblauf(q.mc.ablauf);
+        if (!q.mc.muster.trim()) e.push('Die Musterlösung fehlt. Aus ihr entstehen die Sollbilder.');
+        ab.fehler.forEach(function (f) { e.push('Ablauf, ' + f); });
+        if (!ab.fehler.length && q.mc.muster.trim() && (!q.mc.soll.length || q.mc.sollFuer !== mcSollFuer(q.mc))) e.push('Erzeuge die Sollbilder (Knopf „Sollbilder erzeugen“). Musterlösung, Dateien oder Ablauf haben sich geändert.');
+        if (Object.keys(C.mcDateien(q.mc.dateien)).indexOf('main.c') >= 0) e.push('Eine weitere Datei heißt main.c. Diese Datei schreiben die Schüler.');
+        if (q.mc.dateien.trim() && !Object.keys(C.mcDateien(q.mc.dateien)).length) e.push('Bei den weiteren Dateien fehlt die Zeile "// === datei: name.c ===".');
+      }
       if (q.type === 'table') {
         var cells = C.tableGaps(q), ch = C.tableChoices(q);
         if (!cells.length) e.push('Markiere mindestens eine Zelle zum Ausfüllen.');
@@ -726,9 +795,9 @@
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-  /* ab: { code, salt, runden, schluessel } bei „Abgabe mit Abgabe-Code bestätigen“, sonst null */
-  function buildStudent(preview, ab) {
-    if (preview) ab = null;
+  /* lc: { code, salz, runden, schluessel } für den Lehrer-Code, sonst null (Vorschau: immer ohne) */
+  function buildStudent(preview, lc) {
+    if (preview) lc = null;
     var id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     var code = preview ? '' : String(D.startCode || '').trim();
     var questions = D.questions.map(cleanQuestion);
@@ -739,18 +808,23 @@
       needCode: !!code, pinHash: C.hash(id + ':' + String(D.pin).trim()), preview: !!preview,
       shuffleQ: D.shuffleQ, shuffleO: D.shuffleO, showSolutions: D.showSolutions, logBlur: D.logBlur,
       fullscreen: !preview && !!D.fullscreen, lock: !!D.lock,
-      reveal: !!D.reveal, selfRestart: !!D.selfRestart, single: !!D.single, skips: D.single ? D.skipZahl : 0, scoreOnly: !!D.scoreOnly, browserCheck: !!D.browserCheck, pdfMode: D.pdfMode,
+      reveal: !!D.reveal, selfRestart: !!D.selfRestart, single: !!D.single, skips: D.single ? D.skipZahl : 0, scoreOnly: !!D.scoreOnly, browserCheck: !!D.browserCheck, zwischen: !!D.zwischen, lc: lc ? { salz: lc.salz, runden: lc.runden, pruef: C.lcPruefwert(lc.schluessel) } : null, pdfMode: D.pdfMode,
       checks: D.pruefAn ? { mode: D.pruefArt === 'frage' ? 'frage' : 'gesamt', n: D.pruefZahl } : null,
-      grading: D.grading.on ? D.grading : null,
-      abgabe: ab ? { salt: ab.salt, runden: ab.runden, pruef: C.abgabePruefwert(ab.schluessel) } : null
+      grading: D.grading.on ? D.grading : null
     };
     var html = decodeTemplate();
-    if (!DOCS.length) html = html.replace(/<!--SMU_PDFJS-->[\s\S]*?<!--\/SMU_PDFJS-->/, '');
-    var docsHtml = DOCS.map(function (d) { return '<script type="text/plain" class="smu-doc" data-name="' + esc(d.name.trim() || 'Unterlage').replace(/"/g, '&quot;') + '">' + d.data + '</' + 'script>'; }).join('\n');
+    /* pdf.js (rund 1,4 MB) nur, wenn eine Unterlage ein PDF ist; die Unterlagen selbst bleiben stehen */
+    if (!DOCS.some(function (d) { return d.art !== 'html'; })) html = html.replace(/<!--SMU_PDFJS-->[\s\S]*?<!--\/SMU_PDFJS-->/, DOCS.length ? '@@SMU_DOCS@@' : '');
+    var docsHtml = DOCS.map(function (d) { return '<script type="text/plain" class="smu-doc"' + (d.art === 'html' ? ' data-art="html"' : '') + ' data-name="' + esc(d.name.trim() || 'Unterlage').replace(/"/g, '&quot;') + '">' + d.data + '</' + 'script>'; }).join('\n');
     var jsonMeta = JSON.stringify(meta).replace(/</g, '\\u003c');
     /* Die Musterlösung kommt nie in die Schüler-Datei. Reparatur und Mutanten nur, wenn Schüler ihre Punkte nach dem
        Ausführen sehen sollen – dann versiegelt wie die Lösungen der anderen Fragen, ohne die Namen der Mutanten. */
     var fuerSchueler = questions.map(function (q) {
+      if (q.type === 'megacard') {
+        var m = JSON.parse(JSON.stringify(q));
+        m.mc = { start: q.mc.start, dateien: q.mc.dateien, ablauf: q.mc.ablauf, soll: q.mc.soll, leds: !!q.mc.leds, zeigen: q.mc.zeigen !== false, punkteZeigen: q.mc.punkteZeigen !== false, vervoll: q.mc.vervoll !== false };
+        return m;
+      }
       if (q.type !== 'python') return q;
       var c = JSON.parse(JSON.stringify(q));
       if (C.pyArt(q) === 'code') {
@@ -769,24 +843,27 @@
     var editorJs = function () { return new TextDecoder().decode(Uint8Array.from(atob(document.getElementById('smu-editor').textContent.trim()), function (c) { return c.charCodeAt(0); })); };
     /* Jedi nur mitgeben, wenn mindestens eine Python-Aufgabe Vorschläge anbietet */
     var mitVorschlag = questions.some(function (q) { return q.type === 'python' && q.py.vervoll !== false; });
-    /* numpy und Pillow (je rund 1–4 MB) nur, wenn eine Python-Aufgabe sie verwendet */
+    /* numpy, Pillow und pandas (je rund 1–6 MB) nur, wenn eine Python-Aufgabe sie verwendet */
     var pyCode = questions.filter(function (q) { return q.type === 'python'; }).map(function (q) {
       return [q.py.start, q.py.dateien, q.py.tests, q.py.muster, q.py.fix].concat((q.py.mutanten || []).map(function (m) { return m.dateien; })).join('\n');
     }).join('\n');
     var PAK = window.SMU_PYRUN.PAKETE;
-    var pyHtml = questions.some(function (q) { return q.type === 'python'; }) ? '<script>' + editorJs() + '</' + 'script>\n' + window.SMU_PYRUN.TEILE.filter(function (t) {
+    var mitPy = questions.some(function (q) { return q.type === 'python'; }), mitMc = questions.some(function (q) { return q.type === 'megacard'; });
+    /* MegaCard: Editor, megasim-web (Compiler und Simulator, rund 1 MB) und die Karte nur, wenn eine Aufgabe sie braucht */
+    var mcHtml = mitMc ? ['smu-megasim', 'smu-megacard'].map(function (id) { return '<script>' + document.getElementById(id).textContent + '</' + 'script>'; }).join('\n') + '\n' : '';
+    var pyHtml = (mitPy || mitMc ? '<script>' + editorJs() + '</' + 'script>\n' : '') + mcHtml + (!mitPy ? '' : window.SMU_PYRUN.TEILE.filter(function (t) {
       if (PAK[t]) return PAK[t].test(pyCode) || (t === 'numpy' && PAK.pillow.test(pyCode));   // zeige() und Pillow-Bilder brauchen numpy
       return mitVorschlag || (t !== 'jedi' && t !== 'parso');
     }).map(function (t) {
       return '<script type="text/plain" id="smu-py-' + t + '">' + document.getElementById('smu-py-' + t).textContent + '</' + 'script>';
-    }).join('\n') : '';
+    }).join('\n'));
     /* Ein einziger Durchlauf: Eingesetzter Text wird nicht noch einmal nach Platzhaltern durchsucht */
-    var fill = { TITLE: esc(meta.title), META: jsonMeta, DATA: C.seal({ questions: fuerSchueler, secret: ab ? '' : secret }, id, code), DOCS: docsHtml, PY: pyHtml };
+    var fill = { TITLE: esc(meta.title), META: jsonMeta, DATA: C.seal({ questions: fuerSchueler, secret: secret }, id, code), DOCS: docsHtml, PY: pyHtml };
     html = html.replace(/@@SMU_(TITLE|META|DATA|DOCS|PY)@@/g, function (m, k) { return fill[k]; });
     var parsed = new DOMParser().parseFromString(html, 'text/html');
     var fp = C.fingerprint(['smu-meta', 'smu-data', 'smu-core', 'smu-code'].map(function (i) { return parsed.getElementById(i).textContent; }));
-    return { html: html, kontrolle: { art: 'smue-kontrolle', v: 1, id: id, secret: ab ? ab.schluessel : secret, fp: fp,
-      abgabe: ab ? { code: ab.code, salt: ab.salt, runden: ab.runden } : undefined, title: meta.title, cls: meta.cls, minutes: meta.minutes, grading: meta.grading,
+    return { html: html, kontrolle: { art: 'smue-kontrolle', v: 1, id: id, secret: secret, fp: fp, title: meta.title, cls: meta.cls, minutes: meta.minutes, grading: meta.grading,
+      abgabecode: lc ? lc.code : undefined, lcSalz: lc ? lc.salz : undefined, lcRunden: lc ? lc.runden : undefined,
       questions: questions.map(function (q) { var c = JSON.parse(JSON.stringify(q)); delete c.image; return c; }) } };
   }
 
@@ -855,19 +932,19 @@
   function inOrdner(dir, name, text) {
     return dir.getFileHandle(name, { create: true }).then(function (fh) { return writeHandle(fh, text); });
   }
-  /* Schlüssel aus dem Abgabe-Code, mit frischem Salz je Schüler-Datei */
-  function abgabeVorbereiten() {
-    if (!D.abgabeAn) return Promise.resolve(null);
-    var salt = C.hex(crypto.getRandomValues(new Uint8Array(16))), runden = C.ABGABE_RUNDEN;
-    return C.abgabeSchluessel(D.abgabeCode, salt, runden).then(function (k) { return { code: D.abgabeCode, salt: salt, runden: runden, schluessel: k }; });
+  /* Neuer Lehrer-Code samt abgeleitetem Schlüssel (dauert einen Moment) */
+  function neuerLehrercode() {
+    if (!D.lehrercode) return Promise.resolve(null);
+    var lc = { code: C.lcNeu(), salz: C.hex(crypto.getRandomValues(new Uint8Array(16))), runden: C.LC_RUNDEN };
+    return C.lcSchluessel(lc.code, lc.salz, lc.runden).then(function (k) { lc.schluessel = k; return lc; });
   }
   function generate() {
     if (!check()) return;
-    abgabeVorbereiten().then(erzeugen, function () { toast('Der Abgabe-Code ließ sich nicht verarbeiten.'); });
+    neuerLehrercode().then(erzeugen, function (e) { toast(e && e.message || 'Der Lehrer-Code konnte nicht erzeugt werden.'); });
   }
-  function erzeugen(ab) {
+  function erzeugen(lc) {
     var basis = 'Smue_' + slug(D.title) + (D.cls.trim() ? '_' + slug(D.cls) : '');
-    var built = buildStudent(false, ab), name = basis + '.html', kname = basis + '_Kontrolle.json', ordner = '';
+    var built = buildStudent(false, lc), name = basis + '.html', kname = basis + '_Kontrolle.json', ordner = '';
     var kText = JSON.stringify(built.kontrolle, null, 2);
     var download = function () {
       return saveFile(name, built.html, 'text/html').then(function (ok) {
@@ -893,10 +970,11 @@
         h('p', { text: (ordner ? 'Ordner „' + ordner + '“: ' : 'Download-Ordner: ') + name }),
         h('div', { class: 'codes' }, [
           h('span', { text: 'Startcode' }), h('b', { text: code || 'keiner' }),
-          h('span', { text: 'Lehrer-PIN' }), h('b', { text: String(D.pin).trim() }),
-          ab ? h('span', { text: 'Abgabe-Code' }) : null, ab ? h('b', { text: ab.code }) : null]),
+          h('span', { text: 'Lehrer-PIN' }), h('b', { text: String(D.pin).trim() })].concat(lc ? [
+          h('span', { text: 'Lehrer-Code für die Abgabe' }), h('b', { id: 'abgabecode', text: lc.code })] : [])),
+        lc ? h('p', { class: 'hinweis', text: 'Den Lehrer-Code tippst du nach dem Abgeben an jedem Schüler-Gerät ein. Sag ihn nicht laut an und lass niemanden zusehen. Er steht auch in der Kontrolldatei und gilt nur für diese Schüler-Datei.' }) : null,
         h('p', { class: ok === 'ok' ? 'hinweis' : 'problem', text: ok === 'ok' ? 'Die Kontrolldatei ' + kname + ' ist ebenfalls gespeichert. Gib sie nie weiter: Sie enthält die Lösungen und den Schlüssel zum Prüfen der Abgaben.' : 'Die Kontrolldatei wurde nicht gespeichert. Ohne sie kannst du die Abgaben nicht prüfen. Erzeuge die Schüler-Datei noch einmal.' }),
-        h('p', { class: 'hinweis', text: (ab ? 'Notiere dir Startcode, PIN und Abgabe-Code.' : 'Notiere dir Startcode und PIN.') + ' Schüler brauchen nur die Schüler-Datei und einen Browser, auch ohne Internet.' })
+        h('p', { class: 'hinweis', text: 'Notiere dir Startcode und PIN' + (lc ? ' und den Lehrer-Code' : '') + '. Schüler brauchen nur die Schüler-Datei und einen Browser, auch ohne Internet.' })
       ], [h('button', { class: 'btn voll', type: 'button', text: 'Fertig', onclick: closeDialog })]);
     });
   }
@@ -1058,7 +1136,7 @@
           h('td', { class: 'umbruch', text: r.datei }), h('td', { class: 'umbruch', text: r.name || '–' }),
           h('td', { text: r.earned === null ? '–' : C.fmt(r.earned) + ' von ' + C.fmt(r.max) }),
           h('td', { text: r.note ? String(r.note.nr) : '–' }),
-          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
+          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(r.bestaetigt ? [h('div', { class: 'hinweis bestaetigt', text: 'Mit Lehrer-Code bestätigt um ' + zeit(r.bestaetigt) })] : [], notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
           h('td', {}, r.fragen ? [h('details', { class: 'antworten' }, [h('summary', { text: r.fragen.length + ' Fragen' }), fragenTabelle(r)])] : [h('span', { text: '–' })]),
           h('td', {}, r.log.length ? [h('details', { class: 'protokoll' }, [h('summary', { text: r.log.length + (r.log.length === 1 ? ' Eintrag' : ' Einträge') }),
             h('ul', {}, r.log.map(function (e) { return h('li', { text: logText(e) }); }))])] : [h('span', { text: 'keine' })])]);
@@ -1074,6 +1152,12 @@
       (e.mutanten.length ? ', ' + e.mutanten.filter(Boolean).length + ' von ' + e.mutanten.length + ' Mutanten entlarvt' : '') +
       (e.rot && e.gruen && offen.length ? ' (übersieht: ' + offen.join('; ') + ')' : '') + '.';
   }
+  function mcText(f) {
+    var e = f.mc;
+    if (!e.uebersetzt) return 'Lässt sich nicht übersetzen: ' + String(e.fehler).split('\n')[0];
+    var falsch = e.punkteListe.filter(function (p) { return !p.gleich; }).map(function (p) { return p.name + (p.abweichung && p.abweichung < 8192 ? ' (' + p.abweichung + ' Pixel anders' + (p.leds === false ? ', LEDs anders' : '') + ')' : p.leds === false ? ' (LEDs anders)' : ''); });
+    return (e.absturz ? 'Stürzt ab: ' + e.absturz + ' ' : '') + e.gleich + ' von ' + e.anzahl + ' Prüfpunkten stimmen' + (falsch.length ? '. Anders: ' + falsch.join('; ') : '') + '.';
+  }
   function fragenTabelle(r) {
     return h('table', { class: 'einzel' }, [
       h('thead', {}, [h('tr', {}, ['', 'Frage', 'Antwort', 'Punkte'].map(function (t) { return h('th', { text: t }); }))]),
@@ -1081,7 +1165,8 @@
         return h('tr', { 'data-status': f.status }, [
           h('td', { class: 'marke ' + f.status, text: (i + 1) + ' ' + MARKE[f.status] }),
           h('td', { class: 'umbruch', text: f.prompt }),
-          h('td', { class: 'umbruch' }, [h(f.type === 'python' ? 'pre' : 'div', { class: f.type === 'python' ? 'py-code' : '', text: f.given || 'keine Antwort' }),
+          h('td', { class: 'umbruch' }, [h(f.type === 'python' || f.type === 'megacard' ? 'pre' : 'div', { class: f.type === 'python' || f.type === 'megacard' ? 'py-code' : '', text: f.given || 'keine Antwort' }),
+            f.mc ? h('div', { class: 'py-urteil', text: mcText(f) }) : null,
             f.py ? h('div', { class: 'py-urteil', text: pyText(f, r) }) : null,
             f.py && f.py.art === 'code' && f.py.ausgabe ? h('details', { class: 'py-details' }, [h('summary', { text: 'Ausgabe der Tests' }), h('pre', { class: 'py-aus', text: f.py.ausgabe })]) : null,
             f.status !== 'full' && f.solution ? h('div', { class: 'loesung', text: 'Richtig: ' + f.solution }) : null,
@@ -1129,14 +1214,21 @@
       try {
         var k = JSON.parse(rd.result);
         if (k.art !== 'smue-kontrolle' || !Array.isArray(k.questions) || !k.secret) throw new Error('art');
-        K = k; rows = []; renderCheck();
-      } catch (e) { document.getElementById('pruef-kontrolle').textContent = 'Das ist keine Kontrolldatei. Sie endet auf _Kontrolle.json.'; }
+      } catch (e) { document.getElementById('pruef-kontrolle').textContent = 'Das ist keine Kontrolldatei. Sie endet auf _Kontrolle.json.'; return; }
+      K = null; rows = []; renderCheck();
+      /* Mit Lehrer-Code: Schlüssel einmal ableiten, bevor Abgaben geprüft werden */
+      var fertig = function () { K = k; renderCheck(); };
+      if (!k.abgabecode) return fertig();
+      document.getElementById('pruef-kontrolle').textContent = 'Kontrolldatei wird geladen …';
+      C.lcSchluessel(k.abgabecode, k.lcSalz, k.lcRunden).then(function (s) { k.lcSchluessel = s; fertig(); }, fertig);
     };
     rd.readAsText(f); kInput.value = '';
   });
   pInput.addEventListener('change', function () {
     if (!K || !pInput.files.length) return;
     readAll(pInput.files).then(function (neu) {
+      /* MegaCard-Aufgaben gleich nachrechnen: megasim-web läuft synchron */
+      neu.forEach(function (r) { C.megacardNachtragen(r, K, window.MEGASIM); });
       rows = rows.concat(neu); renderCheck();
       /* Python-Aufgaben nacheinander ausführen, die Liste füllt sich dabei */
       neu.reduce(function (kette, r, i) {
@@ -1161,14 +1253,22 @@
   fileInput.addEventListener('change', function () { if (fileInput.files[0]) importDraft(fileInput.files[0]); fileInput.value = ''; });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { closeDialog(); var v = document.getElementById('vorschau'); if (v) v.remove(); } });
 
-  var pdfInput = h('input', { type: 'file', id: 'datei-unterlage', accept: 'application/pdf,.pdf', multiple: true, hidden: true });
+  var pdfInput = h('input', { type: 'file', id: 'datei-unterlage', accept: 'application/pdf,.pdf,text/html,.html,.htm', multiple: true, hidden: true });
   document.body.append(pdfInput);
   pdfInput.addEventListener('change', function () {
     Array.prototype.forEach.call(pdfInput.files, function (f) {
       var rd = new FileReader();
       rd.onload = function () {
         var data = String(rd.result).replace(/^data:[^,]*,/, '');
-        if (!/^JVBER/.test(data)) { toast(f.name + ' ist keine PDF-Datei.'); return; }
+        if (/\.html?$/i.test(f.name) || f.type === 'text/html') {
+          var text = '';
+          try { text = new TextDecoder().decode(Uint8Array.from(atob(data), function (c) { return c.charCodeAt(0); })); } catch (x) { text = ''; }
+          if (!/<html[\s>]|<!doctype html/i.test(text)) { toast(f.name + ' ist keine HTML-Seite.'); return; }
+          DOCS.push({ name: f.name.replace(/\.html?$/i, '').slice(0, 60), data: data, art: 'html' }); saveDocs(); renderSettings();
+          toast('HTML-Seite hinzugefügt. Sie läuft bei Schülern abgeschottet vom Test. Nimm trotzdem nur Seiten, denen du vertraust.');
+          return;
+        }
+        if (!/^JVBER/.test(data)) { toast(f.name + ' ist keine PDF- oder HTML-Datei.'); return; }
         DOCS.push({ name: f.name.replace(/\.pdf$/i, '').slice(0, 60), data: data }); saveDocs(); renderSettings();
       };
       rd.readAsDataURL(f);
