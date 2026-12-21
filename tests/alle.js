@@ -16,6 +16,7 @@ const H = require('./hilfsmittel');
   await require('./k10_python')();
   await require('./k11_python_luecken')();
   await require('./k12_update')();
+  await require('./k13_abgabecode')();
   await H.stop();
   const r = H.ergebnisse, f = r.filter(x => x.status !== 'bestanden');
   fs.writeFileSync(path.join(__dirname, 'ergebnisse.json'), JSON.stringify({ am: new Date().toISOString(), dauerSek: Math.round((Date.now() - t0) / 1000), gesamt: r.length, fehler: f.length, faelle: r }, null, 1));

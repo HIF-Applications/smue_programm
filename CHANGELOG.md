@@ -1,5 +1,9 @@
 # Änderungen
 
+## 1.3.0 – 3. Dezember 2026
+
+- **Abgabe mit Abgabe-Code bestätigen (Option):** Beim Einschalten entsteht ein zufälliger Code mit 8 Zeichen. Nach der Abgabe tippt die Lehrkraft ihn am Platz ein, erst dann wird das PDF signiert und gespeichert. Aus dem Code wird der Signaturschlüssel mit PBKDF2-SHA256 (600 000 Runden, eigenes Salz je Schüler-Datei) berechnet. In der Schüler-Datei stehen weder Code noch Schlüssel, nur Salz und ein kurzer Prüfwert gegen Tippfehler. Ein verändertes PDF lässt sich damit nicht mehr neu signieren. Der Schlüssel wird nach dem Signieren sofort verworfen. Die Kontrolldatei enthält Code und abgeleiteten Schlüssel, das Prüfen der Abgaben bleibt gleich. Ohne Option ändert sich nichts.
+
 ## 1.2.0 – 2. Dezember 2026
 
 - **Versionscheck beim Start:** Die heruntergeladene Datei fragt beim Start, ob es eine neuere geprüfte Version gibt, und zeigt dann oben einen Hinweis mit „Was ist neu?“, „Später“ und „Jetzt aktualisieren“. In Chrome und Edge schreibt das Programm die neue Version über die offene Datei (beim ersten Mal im Speichern-Dialog bestätigen, danach gemerkt) und startet neu. Entwurf und Unterlagen bleiben erhalten. In anderen Browsern kommt die neue Datei in den Download-Ordner. Ohne Internet und in der Online-Version passiert nichts. Online-Version und Versionscheck liefern immer den neuesten Release, nicht den ungeprüften Stand von `main`.
