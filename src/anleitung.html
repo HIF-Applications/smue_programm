@@ -262,7 +262,7 @@
     </ul>
 
     <h3>Abgabe am Schüler-Gerät bestätigen</h3>
-    <p>Die Bestätigung hält fest, dass eine Abgabe in deiner Gegenwart entstanden ist. Ohne sie kann jemand, der den Schlüssel aus der Schüler-Datei ausliest, sein PDF später zu Hause ändern. Du wählst unter „Ablauf“ eine von zwei Arten. In beiden Fällen sehen Schüler nach dem Abgeben, auch wenn die Zeit abgelaufen ist, nur „Abgegeben“. Ergebnis und PDF gibt es erst nach der Bestätigung. Wird das Fenster neu geladen, kommt wieder die Bestätigungsseite. In der Vorschau gibt es keine Bestätigung.</p>
+    <p>Die Bestätigung hält fest, dass eine Abgabe in deiner Gegenwart entstanden ist. Ohne sie kann jemand, der den Schlüssel aus der Schüler-Datei ausliest, sein PDF später zu Hause ändern. Du wählst unter „Ablauf“ eine von zwei Arten. Zum Ausprobieren gibt es eine dritte, den <b>Schulserver (Beta)</b>, siehe weiter unten. In beiden Fällen sehen Schüler nach dem Abgeben, auch wenn die Zeit abgelaufen ist, nur „Abgegeben“. Ergebnis und PDF gibt es erst nach der Bestätigung. Wird das Fenster neu geladen, kommt wieder die Bestätigungsseite. In der Vorschau gibt es keine Bestätigung.</p>
     <div class="tabelle"><table>
       <thead><tr><th></th><th>Lehrer-Code</th><th>USB-Stick</th></tr></thead>
       <tbody>
@@ -299,6 +299,30 @@
       <li>Mit Sicherungsdatei übersteht die Bestätigungsseite auch einen Absturz.</li>
     </ul>
 
+    <h3>Schulserver (Beta)</h3>
+    <p><b>Nur zum Ausprobieren. Nicht für echte Tests mit Schülern verwenden.</b></p>
+    <p>Statt dass du an jedes Gerät gehst, melden sich die Schüler nach dem Abgeben selbst mit ihrem Schulkonto an. Der Schulserver hält fest, wer sich wann angemeldet hat, und signiert den Fingerabdruck der Abgabe. Schon während des Tests schickt die Schüler-Datei beim Verlassen einer Frage Antworten und Protokoll als Zwischenstand an den Server. Das steht auch auf der Startseite der Schüler-Datei. Anders als sonst brauchen die Geräte dafür eine Verbindung zum Server.</p>
+    <h4>Für dich</h4>
+    <ol>
+      <li>Unter „Ablauf“ „Schulserver (Beta)“ wählen und die Adresse des Servers eintragen (<code>https://…</code>).</li>
+      <li>Den <b>Rückfall</b> wählen: Lehrer-Code (Standard) oder USB-Stick. Er gilt, wenn der Server bei der Abgabe nicht erreichbar ist.</li>
+      <li>„Schüler-Datei erzeugen“. Das Programm holt dabei den Schlüssel vom Server, ohne Verbindung entsteht keine Datei. Du bekommst drei Dateien: Schüler-Datei, Kontrolldatei und die Server-Anmeldedatei <code>.smue-server.json</code>.</li>
+      <li>Die Server-Anmeldedatei <b>vor dem Test</b> in der Lehrer-Oberfläche des Schulservers hochladen.</li>
+      <li>Den Test <b>zu Beginn der Stunde</b> in der Lehrer-Oberfläche des Schulservers öffnen („Test öffnen“). Er schließt sich nach der Testdauer plus einem Puffer (meist 20 Minuten) von selbst, du kannst ihn verlängern oder sofort schließen. Außerhalb dieses Fensters nimmt der Server nichts an, dann bestätigen die Schüler mit dem Rückfall.</li>
+    </ol>
+    <h4>Für die Schüler</h4>
+    <ol>
+      <li>Nach dem Abgeben auf „Mit Schulkonto bestätigen“ klicken.</li>
+      <li>Im neuen Fenster mit dem Schulkonto anmelden. Ein blockiertes Fenster muss im Browser erlaubt werden.</li>
+      <li>Sobald die Bestätigung da ist, erscheinen Ergebnis und PDF.</li>
+    </ol>
+    <h4>Rückfall und Prüfen</h4>
+    <ul>
+      <li>Ist der Server nicht erreichbar, lehnt er die Abgabe ab (dann steht sein Grund da, z. B. „Der Test ist am Schulserver nicht geöffnet.“), ist seine Antwort ungültig oder wird das Anmeldefenster ohne Ergebnis geschlossen, zeigt die Seite zusätzlich die Eingabe für den Lehrer-Code bzw. die Bestätigung mit USB-Stick. „Nochmal mit Schulkonto versuchen“ bleibt möglich.</li>
+      <li>„Abgaben prüfen“ braucht keine Verbindung zum Server. Dort steht „Vom Schulserver bestätigt um … als …“ mit Datum. Achte darauf, dass der Zeitpunkt zum Test passt. Weicht der angemeldete Name vom eingetragenen ab, steht ein Hinweis dabei. Bei „Rückfall: ohne Schulserver bestätigt.“ wurde mit Lehrer-Code oder Stick bestätigt. Ohne jede Bestätigung gilt die Abgabe als verändert.</li>
+      <li>Grenzen: Die Anmeldung belegt, wer bestätigt hat, nicht wer die Antworten geschrieben hat. Das Passwort wird am Schüler-Gerät eingetippt.</li>
+    </ul>
+
     <h3>Schüler-Datei verteilen</h3>
     <p>Schüler bekommen <b>nur die HTML-Datei</b>. Die <code>_Kontrolle.json</code> bleibt bei dir und wird nie verteilt: Sie enthält die Lösungen. Die HTML-Datei enthält alles, was der Test braucht: Fragen, Bilder, Unterlagen, Timer und PDF-Funktion. Sie läuft ohne Internet.</p>
     <ul>
@@ -315,7 +339,7 @@
       <li>Lass alle die Datei in Chrome oder Edge öffnen. Mit „Nur Chrome oder Edge“ (Standard) startet der Test in anderen Browsern nicht, Schüler sehen dann eine Anleitung. Der Safe Exam Browser ist erlaubt.</li>
       <li>Sag den Startcode an, falls du einen vergeben hast.</li>
       <li>Schüler tragen ihren Namen ein und klicken auf „Test starten“. Ab dann läuft die Zeit.</li>
-      <li>Mit Lehrer-Code: Nach der Abgabe tippst du deinen Code am Gerät ein. Mit USB-Stick: Du steckst den Stick an und speicherst die Quittung.</li>
+      <li>Mit Lehrer-Code: Nach der Abgabe tippst du deinen Code am Gerät ein. Mit USB-Stick: Du steckst den Stick an und speicherst die Quittung. Mit Schulserver (Beta, nur zum Ausprobieren): Die Schüler melden sich selbst an, du hilfst nur im Rückfall.</li>
       <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf.</li>
       <li>Sammle die PDFs im Original ein, zum Beispiel über Moodle oder per E-Mail. Ausdrucke und „Als PDF drucken“ sind nicht prüfbar. Wirf gleich einen Blick auf die Ergebnisseite, dort siehst du auch die Zahl der Protokolleinträge.</li>
       <li>Soll eine weitere Person am selben Computer arbeiten, klicke auf „Für die nächste Person freigeben“ und gib die Lehrer-PIN ein. Im selben Browser läuft immer nur ein Durchgang gleichzeitig. Sonst sieht die nächste Person das Ergebnis der vorherigen.</li>
@@ -352,6 +376,7 @@
         <tr><td>Fragen mit Lösungen</td><td>Damit rechnet das Programm die Punkte aus den Antworten im PDF selbst nach und zeigt die Einzelauswertung.</td></tr>
         <tr><td>Lehrer-Code (wenn gewählt)</td><td>Prüft, ob du die Abgabe am Gerät bestätigt hast.</td></tr>
         <tr><td>Kennung des USB-Sticks (wenn gewählt)</td><td>Verlangt beim Prüfen zu jeder Abgabe eine Quittung. Der Schlüssel des Sticks steht nicht darin.</td></tr>
+        <tr><td>Adresse und öffentlicher Schlüssel des Schulservers (Beta, wenn gewählt)</td><td>Prüft die Signatur des Servers.</td></tr>
         <tr><td>Erlaubte Zeit und Notenschlüssel</td><td>Für den Status „auffällig“ und die Note.</td></tr>
       </tbody>
     </table></div>

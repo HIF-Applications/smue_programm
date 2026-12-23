@@ -64,7 +64,7 @@
 
   function emptyDraft() {
     return { sample: false, title: '', subject: '', cls: '', teacher: '', minutes: 20, startCode: '', pin: pin(),
-      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, zwischen: true, bestaetigung: 'keine', stickId: '', stickPruef: '', stickName: '', pdfMode: 'voll',
+      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, zwischen: true, bestaetigung: 'keine', stickId: '', stickPruef: '', stickName: '', serverUrl: '', serverRueckfall: 'code', pdfMode: 'voll',
       grading: { on: false, thresholds: [88, 75, 63, 50] }, questions: [] };
   }
   function sampleDraft() {
@@ -111,6 +111,14 @@
     }
     return true;
   }
+  function ohneSchraegstrich(u) { return String(u || '').trim().replace(/\/+$/, ''); }
+  /* Adresse des Schulservers: nur https, ohne Anmeldedaten, Abfrage oder Anker */
+  function serverUrlGueltig(u) {
+    if (!/^https:\/\/[^\s?#@\\]+$/i.test(u)) return false;
+    try { return !!new URL(u).hostname; } catch (e) { return false; }
+  }
+  /* Womit am Gerät bestätigt wird: 'code', 'stick' oder '' (beim Schulserver die Art des Rückfalls) */
+  function geraetArt() { return D.bestaetigung === 'server' ? D.serverRueckfall : D.bestaetigung === 'keine' ? '' : D.bestaetigung; }
   function cleanDraft(raw) {
     if (!raw || typeof raw !== 'object' || !Array.isArray(raw.questions) || !raw.questions.every(usable)) return null;
     var d = emptyDraft();
@@ -121,7 +129,9 @@
     if (['voll', 'punkte', 'ohne', 'quittung'].indexOf(d.pdfMode) < 0) d.pdfMode = 'voll';
     /* Ältere Entwürfe: Haken „Lehrer-Code“, in 1.3.0 „Abgabe-Code“ */
     if (raw.bestaetigung === undefined && (raw.lehrercode === true || (raw.abgabeAn === true && raw.lehrercode === undefined))) d.bestaetigung = 'code';
-    if (['keine', 'code', 'stick'].indexOf(d.bestaetigung) < 0) d.bestaetigung = 'keine';
+    if (['keine', 'code', 'stick', 'server'].indexOf(d.bestaetigung) < 0) d.bestaetigung = 'keine';
+    d.serverUrl = ohneSchraegstrich(d.serverUrl);
+    if (d.serverRueckfall !== 'stick') d.serverRueckfall = 'code';
     if (!/^[0-9a-f]{32}$/.test(d.stickId) || !/^[0-9a-f]{64}$/.test(d.stickPruef)) d.stickId = d.stickPruef = d.stickName = '';
     d.questions = raw.questions;
     var g = raw.grading;
@@ -247,10 +257,18 @@
           h('div', { class: 'schalter', role: 'radiogroup', 'aria-labelledby': 'bestaetigung-t', id: 'bestaetigung' }, [
             ['keine', 'Nicht bestätigen', 'bestaetigung-keine'],
             ['code', 'Mit Lehrer-Code: Du tippst nach dem Abgeben einen Code ein, erst dann gibt es Ergebnis und PDF', 'bestaetigung-code'],
-            ['stick', 'Mit USB-Stick: Du steckst deinen Stick an, getippt wird nichts (nur Chrome oder Edge)', 'bestaetigung-stick']].map(function (o) {
+            ['stick', 'Mit USB-Stick: Du steckst deinen Stick an, getippt wird nichts (nur Chrome oder Edge)', 'bestaetigung-stick'],
+            ['server', 'Schulserver (Beta): Schüler bestätigen die Abgabe mit ihrem Schulkonto', 'bestaetigung-server']].map(function (o) {
             return h('label', { class: 'haken' }, [h('input', { type: 'radio', name: 'bestaetigung', id: o[2], checked: D.bestaetigung === o[0], onchange: function () { D.bestaetigung = o[0]; persist(); renderSettings(); } }), h('span', { text: o[1] })]);
-          }))]),
-        D.bestaetigung === 'stick' ? h('div', { class: 'feld', id: 'stick-einrichtung' }, [
+          })),
+          h('p', { class: 'hinweis', id: 'server-beta', text: 'Schulserver (Beta): ' + BETA })]),
+        D.bestaetigung === 'server' ? field('server-url', 'Adresse des Schulservers', h('input', { type: 'url', id: 'server-url', value: D.serverUrl, placeholder: 'https://smue.meine-schule.at', autocomplete: 'off', spellcheck: 'false',
+          oninput: function (e) { D.serverUrl = ohneSchraegstrich(e.target.value); persist(); } })) : null,
+        D.bestaetigung === 'server' ? h('div', { class: 'feld' }, [h('span', { class: 'etikett', id: 'server-rueckfall-t', text: 'Rückfall, wenn der Server nicht erreichbar ist' }),
+          h('div', { class: 'schalter', role: 'radiogroup', 'aria-labelledby': 'server-rueckfall-t', id: 'server-rueckfall' }, [['code', 'Lehrer-Code', 'server-rueckfall-code'], ['stick', 'USB-Stick', 'server-rueckfall-stick']].map(function (o) {
+            return h('label', { class: 'haken' }, [h('input', { type: 'radio', name: 'server-rueckfall', id: o[2], checked: D.serverRueckfall === o[0], onchange: function () { D.serverRueckfall = o[0]; persist(); renderSettings(); } }), h('span', { text: o[1] })]);
+          }))]) : null,
+        geraetArt() === 'stick' ? h('div', { class: 'feld', id: 'stick-einrichtung' }, [
           h('span', { class: D.stickId ? 'hinweis' : 'problem', id: 'stick-status', text: D.stickId ? 'Stick: ' + (D.stickName || 'ohne Namen') + ' (' + D.stickId.slice(0, 8) + ')' : 'Noch kein Stick eingerichtet.' }),
           h('div', { class: 'zeile' }, [
             h('button', { class: 'btn klein', type: 'button', id: 'knopf-stick-neu', text: 'USB-Stick einrichten …', onclick: stickEinrichten }),
@@ -853,9 +871,10 @@
   }
   function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
 
-  /* lc: { code, salz, runden, schluessel } für den Lehrer-Code, sonst null (Vorschau: immer ohne) */
-  function buildStudent(preview, lc) {
-    if (preview) lc = null;
+  /* lc: { code, salz, runden, schluessel } für den Lehrer-Code, sonst null; server: { url, kid, jwk, token, rueckfall }
+     für den Schulserver, sonst null (Vorschau: immer ohne beides) */
+  function buildStudent(preview, lc, server) {
+    if (preview) lc = server = null;
     var id = 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
     var code = preview ? '' : String(D.startCode || '').trim();
     var questions = D.questions.map(cleanQuestion);
@@ -867,7 +886,8 @@
       shuffleQ: D.shuffleQ, shuffleO: D.shuffleO, showSolutions: D.showSolutions, logBlur: D.logBlur,
       fullscreen: !preview && !!D.fullscreen, lock: !!D.lock,
       reveal: !!D.reveal, selfRestart: !!D.selfRestart, single: !!D.single, skips: D.single ? D.skipZahl : 0, scoreOnly: !!D.scoreOnly, browserCheck: !!D.browserCheck, zwischen: !!D.zwischen, lc: lc ? { salz: lc.salz, runden: lc.runden, pruef: C.lcPruefwert(lc.schluessel) } : null, pdfMode: D.pdfMode,
-      stick: !preview && D.bestaetigung === 'stick' && D.stickId ? { id: D.stickId, pruef: D.stickPruef } : null,
+      stick: !preview && geraetArt() === 'stick' && D.stickId ? { id: D.stickId, pruef: D.stickPruef } : null,
+      server: server || undefined,
       checks: D.pruefAn ? { mode: D.pruefArt === 'frage' ? 'frage' : 'gesamt', n: D.pruefZahl } : null,
       grading: D.grading.on ? D.grading : null
     };
@@ -923,6 +943,7 @@
     var fp = C.fingerprint(['smu-meta', 'smu-data', 'smu-core', 'smu-code'].map(function (i) { return parsed.getElementById(i).textContent; }));
     return { html: html, kontrolle: { art: 'smue-kontrolle', v: 1, id: id, secret: secret, fp: fp, title: meta.title, cls: meta.cls, minutes: meta.minutes, grading: meta.grading,
       stick: meta.stick ? { id: meta.stick.id } : undefined,
+      server: server ? { url: server.url, kid: server.kid, jwk: server.jwk } : undefined,
       abgabecode: lc ? lc.code : undefined, lcSalz: lc ? lc.salz : undefined, lcRunden: lc ? lc.runden : undefined,
       questions: questions.map(function (q) { var c = JSON.parse(JSON.stringify(q)); delete c.image; return c; }) } };
   }
@@ -956,7 +977,8 @@
   function check(erzeugt) {
     var r = validate();
     /* Nur beim Erzeugen: Vorschau und PDF-Export brauchen keinen Stick */
-    if (erzeugt && D.bestaetigung === 'stick' && !D.stickId) r.general.push('Richte zuerst einen USB-Stick ein.');
+    if (erzeugt && geraetArt() === 'stick' && !D.stickId) r.general.push('Richte zuerst einen USB-Stick ein.');
+    if (erzeugt && D.bestaetigung === 'server' && !serverUrlGueltig(D.serverUrl)) r.general.push(D.serverUrl ? 'Die Adresse des Schulservers ist ungültig. Sie beginnt mit https://.' : 'Trag die Adresse des Schulservers ein.');
     renderQuestions();
     if (!r.general.length && !r.count) return true;
     var first = Object.keys(problems)[0];
@@ -987,8 +1009,8 @@
   /* Nie überschreiben: Eine ersetzte Kontrolldatei macht die Abgaben zur alten Schüler-Datei unprüfbar. Belegt → _2, _3 … für beide Dateien. */
   function freierName(dir, basis, n) {
     var b = basis + (n > 1 ? '_' + n : '');
-    return Promise.all([gibtEs(dir, b + '.html'), gibtEs(dir, b + '_Kontrolle.json')]).then(function (x) {
-      return x[0] || x[1] ? freierName(dir, basis, n + 1) : b;
+    return Promise.all([gibtEs(dir, b + '.html'), gibtEs(dir, b + '_Kontrolle.json'), gibtEs(dir, b + '.smue-server.json')]).then(function (x) {
+      return x[0] || x[1] || x[2] ? freierName(dir, basis, n + 1) : b;
     });
   }
   function inOrdner(dir, name, text) {
@@ -996,30 +1018,57 @@
   }
   /* Neuer Lehrer-Code samt abgeleitetem Schlüssel (dauert einen Moment) */
   function neuerLehrercode() {
-    if (D.bestaetigung !== 'code') return Promise.resolve(null);
+    if (geraetArt() !== 'code') return Promise.resolve(null);
     var lc = { code: C.lcNeu(), salz: C.hex(crypto.getRandomValues(new Uint8Array(16))), runden: C.LC_RUNDEN };
     return C.lcSchluessel(lc.code, lc.salz, lc.runden).then(function (k) { lc.schluessel = k; return lc; });
   }
-  function generate() {
-    if (!check(true)) return;
-    neuerLehrercode().then(erzeugen, function (e) { toast(e && e.message || 'Der Lehrer-Code konnte nicht erzeugt werden.'); });
+  var BETA = 'Nur zum Ausprobieren. Nicht für echte Tests mit Schülern verwenden.';
+  /* Schlüssel des Schulservers holen und ein neues Upload-Token würfeln; null ohne Schulserver */
+  function neuerServer() {
+    if (D.bestaetigung !== 'server') return Promise.resolve(null);
+    var url = D.serverUrl, rueckfall = D.serverRueckfall;
+    return holen(url + '/api/v1/schluessel', 8000, 'json').then(function (s) {
+      if (!s || typeof s.kid !== 'string' || !s.jwk) throw new Error('antwort');
+      return C.serverSchluessel(s.jwk).then(function () {
+        return { url: url, kid: s.kid, jwk: { kty: s.jwk.kty, crv: s.jwk.crv, x: s.jwk.x, y: s.jwk.y }, token: C.zufallB64url(32), rueckfall: rueckfall };
+      });
+    }).catch(function () { throw new Error('Der Schulserver ist nicht erreichbar. Ohne seinen Schlüssel lässt sich die Schüler-Datei nicht erzeugen.'); });
   }
-  function erzeugen(lc) {
+  var erzeugtGerade = false;
+  function generate() {
+    if (erzeugtGerade || !check(true)) return;
+    erzeugtGerade = true;
+    neuerServer().then(function (server) {
+      return neuerLehrercode().then(function (lc) { erzeugen(lc, server); });
+    }).catch(function (e) { toast(e && e.message || 'Der Lehrer-Code konnte nicht erzeugt werden.'); })
+      .then(function () { erzeugtGerade = false; });
+  }
+  function erzeugen(lc, server) {
     var basis = 'Smue_' + slug(D.title) + (D.cls.trim() ? '_' + slug(D.cls) : '');
-    var built = buildStudent(false, lc), name = basis + '.html', kname = basis + '_Kontrolle.json', ordner = '';
+    var built = buildStudent(false, lc, server), name = basis + '.html', kname = basis + '_Kontrolle.json', ordner = '';
+    var aname = basis + '.smue-server.json', anmeldungFehlt = false;
+    var aText = server ? JSON.stringify({ art: 'smue-server-anmeldung', v: 1, test: built.kontrolle.id, titel: built.kontrolle.title.slice(0, 300), klasse: built.kontrolle.cls.slice(0, 100), minuten: Math.ceil(built.kontrolle.minutes), token: server.token }, null, 2) : '';
+    var warte = function () { return new Promise(function (res) { setTimeout(res, 500); }); };
     var kText = JSON.stringify(built.kontrolle, null, 2);
     var download = function () {
       return saveFile(name, built.html, 'text/html').then(function (ok) {
         if (!ok) { toast('Die Schüler-Datei wurde nicht gespeichert.'); return false; }
-        return new Promise(function (res) { setTimeout(res, 500); }).then(function () { return saveFile(kname, kText, 'application/json'); }).then(function (k) { return k ? 'ok' : 'ohne'; });
+        return warte().then(function () { return saveFile(kname, kText, 'application/json'); }).then(function (k) {
+          var fertig = k ? 'ok' : 'ohne';
+          if (!server) return fertig;
+          return warte().then(function () { return saveFile(aname, aText, 'application/json'); }).then(function (a) { anmeldungFehlt = !a; return fertig; });
+        });
       });
     };
     zielOrdner().then(function (dir) {
       if (!dir) return download();
       return freierName(dir, basis, 1).then(function (b) {
-        name = b + '.html'; kname = b + '_Kontrolle.json'; ordner = dir.name;
+        name = b + '.html'; kname = b + '_Kontrolle.json'; aname = b + '.smue-server.json'; ordner = dir.name;
         return inOrdner(dir, name, built.html).then(function () {
-          return inOrdner(dir, kname, kText).then(function () { return 'ok'; }, function () { return 'ohne'; });
+          return inOrdner(dir, kname, kText).then(function () { return 'ok'; }, function () { return 'ohne'; }).then(function (fertig) {
+            if (!server) return fertig;
+            return inOrdner(dir, aname, aText).then(function () { return fertig; }, function () { anmeldungFehlt = true; return fertig; });
+          });
         });
       }).catch(function () { ordner = ''; return download(); });
     }, function (err) {
@@ -1034,8 +1083,11 @@
           h('span', { text: 'Startcode' }), h('b', { text: code || 'keiner' }),
           h('span', { text: 'Lehrer-PIN' }), h('b', { text: String(D.pin).trim() })].concat(lc ? [
           h('span', { text: 'Lehrer-Code für die Abgabe' }), h('b', { id: 'abgabecode', text: lc.code })] : [])),
-        lc ? h('p', { class: 'hinweis', text: 'Den Lehrer-Code tippst du nach dem Abgeben an jedem Schüler-Gerät ein. Sag ihn nicht laut an und lass niemanden zusehen. Er steht auch in der Kontrolldatei und gilt nur für diese Schüler-Datei.' }) : null,
-        stick ? h('p', { class: 'hinweis', id: 'stick-hinweis', text: 'Nimm deinen USB-Stick („' + (D.stickName || stick.id.slice(0, 8)) + '“) zum Test mit und probiere das Bestätigen vorher einmal aus. Die Schüler brauchen dafür Chrome oder Edge, in anderen Browsern lässt sich die Abgabe nicht bestätigen.' }) : null,
+        server ? h('p', { class: 'beta-hinweis', id: 'server-beta-hinweis', text: 'Schulserver (Beta): ' + BETA }) : null,
+        server ? h('p', { class: anmeldungFehlt ? 'problem' : 'hinweis', id: 'server-hinweis', text: anmeldungFehlt ? 'Die Server-Anmeldedatei wurde nicht gespeichert. Erzeuge die Schüler-Datei noch einmal.'
+          : 'Lade die Server-Anmeldedatei in der Lehrer-Oberfläche des Schulservers hoch, bevor der Test beginnt. Öffne den Test zu Beginn der Stunde in der Lehrer-Oberfläche des Schulservers. Datei: ' + aname + ', Server: ' + server.url }) : null,
+        lc ? h('p', { class: 'hinweis', text: (server ? 'Den Lehrer-Code brauchst du nur, wenn der Schulserver nicht erreichbar ist: Dann tippst du ihn am Schüler-Gerät ein. Sag' : 'Den Lehrer-Code tippst du nach dem Abgeben an jedem Schüler-Gerät ein. Sag') +  ' ihn nicht laut an und lass niemanden zusehen. Er steht auch in der Kontrolldatei und gilt nur für diese Schüler-Datei.' }) : null,
+        stick ? h('p', { class: 'hinweis', id: 'stick-hinweis', text: (server ? 'Rückfall, wenn der Schulserver nicht erreichbar ist: ' : '') + 'Nimm deinen USB-Stick („' + (D.stickName || stick.id.slice(0, 8)) + '“) zum Test mit und probiere das Bestätigen vorher einmal aus. Die Schüler brauchen dafür Chrome oder Edge, in anderen Browsern lässt sich die Abgabe nicht bestätigen.' }) : null,
         h('p', { class: ok === 'ok' ? 'hinweis' : 'problem', text: ok === 'ok' ? 'Die Kontrolldatei ' + kname + ' ist ebenfalls gespeichert. Gib sie nie weiter: Sie enthält die Lösungen und den Schlüssel zum Prüfen der Abgaben.' : 'Die Kontrolldatei wurde nicht gespeichert. Ohne sie kannst du die Abgaben nicht prüfen. Erzeuge die Schüler-Datei noch einmal.' }),
         h('p', { class: 'hinweis', text: 'Notiere dir Startcode und PIN' + (lc ? ' und den Lehrer-Code' : '') + '. Schüler brauchen nur die Schüler-Datei und einen Browser, auch ohne Internet.' })
       ], [h('button', { class: 'btn voll', type: 'button', text: 'Fertig', onclick: closeDialog })]);
@@ -1177,6 +1229,11 @@
     if (e.type === 'switch') return zeit(e.at) + (e.q ? ' Frage ' + e.q + ': ' : ': ') + 'Testfenster verlassen' + (e.back ? ' bis ' + zeit(e.back) : '');
     return zeit(e.at) + (e.q ? ' Frage ' + e.q + ': ' : ': ') + e.text;
   }
+  function bestaetigtText(r) {
+    /* Beim Schulserver mit Datum: Dort ist nach dem Test niemand dabei, eine späte Bestätigung soll auffallen */
+    if (r.serverLogin) return 'Vom Schulserver bestätigt um ' + new Date(r.bestaetigt).toLocaleString('de-AT') + ' als ' + r.serverLogin.name + ' (' + r.serverLogin.kennung + ')';
+    return 'Mit ' + (K.stick ? 'USB-Stick' : 'Lehrer-Code') + ' bestätigt um ' + zeit(r.bestaetigt);
+  }
   function renderCheck() {
     document.getElementById('pruef-kontrolle').textContent = K ? 'Geladen: ' + K.title + (K.cls ? ', Klasse ' + K.cls : '') : 'Noch keine Kontrolldatei geladen.';
     document.getElementById('knopf-pdf').disabled = !K;
@@ -1203,7 +1260,7 @@
           h('td', { class: 'umbruch', text: r.datei }), h('td', { class: 'umbruch', text: r.name || '–' }),
           h('td', { text: r.earned === null ? '–' : C.fmt(r.earned) + ' von ' + C.fmt(r.max) }),
           h('td', { text: r.note ? String(r.note.nr) : '–' }),
-          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(r.bestaetigt ? [h('div', { class: 'hinweis bestaetigt', text: 'Mit ' + (K.stick ? 'USB-Stick' : 'Lehrer-Code') + ' bestätigt um ' + zeit(r.bestaetigt) })] : [], notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
+          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(r.bestaetigt ? [h('div', { class: 'hinweis bestaetigt', text: bestaetigtText(r) })] : [], notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
           h('td', {}, r.fragen ? [h('details', { class: 'antworten' }, [h('summary', { text: r.fragen.length + ' Fragen' }), fragenTabelle(r)])] : [h('span', { text: '–' })]),
           h('td', {}, r.log.length ? [h('details', { class: 'protokoll' }, [h('summary', { text: r.log.length + (r.log.length === 1 ? ' Eintrag' : ' Einträge') }),
             h('ul', {}, r.log.map(function (e) { return h('li', { text: logText(e) }); }))])] : [h('span', { text: 'keine' })])]);
@@ -1235,11 +1292,11 @@
       K.quittungen = quittungen;
       rows.forEach(function (r) {
         if (!r.bytes) return;
-        var p = C.pruefen(r.bytes, K);
+        var p = C.pruefen(r.bytes, K, r.server);
         /* Hinweise aus dem Nachrechnen (Python, MegaCard) bleiben stehen */
         r.hinweise = p.hinweise.concat(r.hinweise.slice(r.nPruefHinweise));
         r.nPruefHinweise = p.hinweise.length;
-        r.status = p.status; r.bestaetigt = p.bestaetigt;
+        r.status = p.status; r.bestaetigt = p.bestaetigt; r.serverLogin = p.serverLogin;
       });
       if (!neu.length) toast('Keine Quittungen gefunden. Sie enden auf .smuequittung.');
       else if (neu.length < liste.length) toast('Einige Dateien sind keine Quittungen und wurden übergangen.');
@@ -1309,12 +1366,17 @@
     window.print();
   }
   function readAll(files) {
+    var kontrolle = K;
     return Promise.all(Array.prototype.map.call(files, function (f) {
       return new Promise(function (res) {
         var rd = new FileReader();
         rd.onload = function () {
-          var bytes = new Uint8Array(rd.result), r = C.pruefen(bytes, K);
-          r.datei = f.name; r.bytes = bytes; r.nPruefHinweise = r.hinweise.length; res(r);
+          var bytes = new Uint8Array(rd.result);
+          /* Die Signatur des Schulservers vorab prüfen (asynchron) */
+          (kontrolle.server ? C.serverPruefen(C.pruefDaten(bytes), kontrolle) : Promise.resolve(null)).catch(function () { return null; }).then(function (server) {
+            var r = C.pruefen(bytes, kontrolle, server);
+            r.datei = f.name; r.bytes = bytes; r.server = server; r.nPruefHinweise = r.hinweise.length; res(r);
+          });
         };
         rd.onerror = function () { res({ datei: f.name, status: 'ohne', hinweise: ['Die Datei konnte nicht gelesen werden.'], name: '', earned: null, note: null, log: [] }); };
         rd.readAsArrayBuffer(f);
