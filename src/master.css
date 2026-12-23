@@ -26,6 +26,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .optionszeile { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 8px; }
 .schalter { display: flex; flex-wrap: wrap; gap: 8px 20px; }
 .problem { color: var(--rot); font-size: 15px; font-weight: 700; }
+.beta-hinweis { padding: 8px 12px; background: var(--gelb-fond); border: 1px solid var(--gelb); border-radius: 4px; font-size: 15px; font-weight: 700; }
 .neu { padding: 16px; display: grid; gap: 10px; }
 .neu h2 { font-size: 19px; color: var(--tinte); }
 .neu-knoepfe { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }

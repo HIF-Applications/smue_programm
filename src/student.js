@@ -73,7 +73,7 @@
     panel: 'Seitenleiste oder Entwicklertools', size: 'Fenstergröße', ext: 'Fremde Inhalte auf der Seite', burst: 'Text auf einmal eingetragen',
     back: 'Antwort kurz nach der Rückkehr', idle: 'Keine Aktivität', reload: 'Seite neu geladen', monitor: 'Zweiter Bildschirm',
     reveal: 'Frage aufgelöst', skip: 'Frage übersprungen', nofs: 'Kein Vollbild möglich', nav: 'Seite verlassen versucht (Zurück, Wischgeste)',
-    profil: 'Browser mit Daten eines früheren Starts', zw: 'Sicherungsdatei', lc: 'Lehrer-Code falsch eingegeben', stick: 'Falscher USB-Stick gewählt'
+    profil: 'Browser mit Daten eines früheren Starts', zw: 'Sicherungsdatei', lc: 'Lehrer-Code falsch eingegeben', stick: 'Falscher USB-Stick gewählt', server: 'Schulserver'
   };
   var lastLog = {}, seenOnce = {};
   function logging() { return M.logBlur && S && S.phase === 'test'; }
@@ -290,6 +290,7 @@
         M.reveal ? h('li', { text: 'Mit „Auflösen“ siehst du die richtige Antwort einer Frage. Diese Frage bringt dann 0 Punkte.' }) : null,
         M.fullscreen ? h('li', { text: 'Der Test läuft im Vollbild. Wenn du es verlässt, verschwinden die Fragen, bis du zurückkehrst. Die Zeit läuft weiter.' }) : null,
         M.lock ? h('li', { text: 'Kopieren, Einfügen und Rechtsklick sind gesperrt.' }) : null,
+        M.server ? h('li', { text: 'Schulserver (Beta): Deine Antworten und das Protokoll werden schon während des Tests an den Schulserver gesendet. Nach dem Abgeben bestätigst du mit deinem Schulkonto.' }) : null,
         M.logBlur ? h('li', { text: 'Fensterwechsel, Einfügen, Kopieren, Tastenkürzel und Erweiterungen werden mit Uhrzeit im Protokoll vermerkt. Das Protokoll steht im PDF.' }) : null
       ]),
       err,
@@ -314,6 +315,7 @@
       order: order, opts: opts, answers: {}, blurs: 0, log: [], fsOk: !!fsOk, checks: {}, checked: {}, revealed: {}, browser: BROWSER_NAME[browser()] };
     if (M.fullscreen && !fsOk) logE('nofs', 'Vollbild war auf diesem Gerät nicht möglich');
     profilHinweis();
+    if (M.server) S.serverSitzung = C.zufallB64url(16);
     if (Z.ohne) logE('zw', 'Ohne Sicherungsdatei gestartet: ' + Z.ohne);
     save();
     if (Z.h) { zMerken(Z.h); zPlanen(true); }
@@ -810,6 +812,7 @@
           setTimeout(function () { if (weiter.isConnected) { weiter.removeAttribute('data-sicher'); weiter.textContent = weiterText; } }, 4000);
           return;
         }
+        standSenden(i + 1);
         S.pos = i + 1; save();
         naechste();
       } });
@@ -820,6 +823,7 @@
         title: rest ? 'Stellt die Frage ans Ende. Du kannst noch ' + rest + '-mal überspringen.' : 'Du hast alle Überspringen verbraucht.',
         onclick: function () {
           if (skipsLeft() < 1) return;
+          standSenden(i + 1);
           var idx = S.order.splice(i, 1)[0];
           S.order.push(idx);
           S.skipped = (S.skipped || 0) + 1;
@@ -837,6 +841,7 @@
       zeigeFrage(); updateCount(); refreshChecks(); Q.forEach(showCheck); Q.forEach(showReveal);
       window.scrollTo(0, 0);
     }
+    standFrage = 0;
     if (M.single) zeigeFrage();
     else fuss.append(
       h('span', { class: 'hinweis', text: 'Fertig? Kontrolliere deine Antworten und gib dann ab.' }),
@@ -898,7 +903,8 @@
     nachAbgabe();
   }
   function nachAbgabe() { if (bestaetigungOffen()) viewBestaetigen(); else abschluss(true); }
-  function bestaetigungOffen() { return lcOffen() || stickOffen(); }
+  /* Mit Schulserver sind zusätzlich die Daten für den Rückfall (lc oder stick) in M: Eine der beiden Bestätigungen genügt. */
+  function bestaetigungOffen() { return !S.server && (lcOffen() || stickOffen()); }
 
   /* ---------- Lehrer-Code: Die Lehrkraft bestätigt die Abgabe am Gerät, erst dann Ergebnis und PDF ----------
      Aus dem Code wird ein Schlüssel abgeleitet, der nur kurz im Speicher liegt. Gespeichert wird nur die Signatur
@@ -917,7 +923,13 @@
   }
   function viewBestaetigen() {
     clear();
-    if (M.stick) { viewStick(); return; }
+    if (M.server) { viewServer(); return; }
+    var teile = M.stick ? stickTeile() : codeTeile();
+    seiteBestaetigen(teile.hinweis, teile.el);
+    if (teile.fokus) teile.fokus.focus();
+  }
+  /* Eingabe für den Lehrer-Code: { hinweis, el, fokus } */
+  function codeTeile() {
     var input = h('input', { type: 'password', id: 'lehrer-code', 'aria-label': 'Lehrer-Code', placeholder: 'Lehrer-Code', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
     var knopf = h('button', { class: 'btn voll', type: 'submit', id: 'code-bestaetigen', text: 'Abgabe bestätigen' });
     var err = h('p', { class: 'fehler', role: 'alert', id: 'code-fehler' });
@@ -933,6 +945,8 @@
           knopf.disabled = false; input.disabled = false; err.textContent = 'Dieser Code stimmt nicht.'; input.value = ''; input.focus();
           return;
         }
+        if (S.server) return;
+        serverStopp();
         var at = Math.max(Date.now(), S.submittedAt);
         S.lc = { at: at, mac: C.hmac(k, C.lcNachricht(lcDaten(at))) };
         k = null; code = null; input.value = '';
@@ -943,8 +957,7 @@
         knopf.disabled = false; input.disabled = false; err.textContent = (x && x.message) || 'Der Code konnte nicht geprüft werden.';
       });
     } }, [input, knopf]);
-    seiteBestaetigen('Ruf deine Lehrkraft. Sie bestätigt die Abgabe mit ihrem Code, erst dann siehst du dein Ergebnis und bekommst das PDF.', [form, err]);
-    input.focus();
+    return { hinweis: 'Ruf deine Lehrkraft. Sie bestätigt die Abgabe mit ihrem Code, erst dann siehst du dein Ergebnis und bekommst das PDF.', el: [form, err], fokus: input };
   }
 
   /* ---------- USB-Stick der Lehrkraft ----------
@@ -952,13 +965,12 @@
      den Ordner und kann so keine anderen Quittungen lesen oder ändern. Der Schlüssel bleibt nur im Speicher, getippt
      wird nichts. Als bestätigt gilt die Abgabe erst, wenn die Quittung geschrieben ist. */
   function stickOffen() { return !!(M.stick && !M.preview && !(S.stick && S.stick.hash)); }
-  function viewStick() {
+  function stickTeile() {
     var err = h('p', { class: 'fehler', role: 'alert', id: 'stick-fehler' });
     var hinweis = 'Ruf deine Lehrkraft. Sie steckt ihren USB-Stick an und wählt die Stick-Datei.';
     if (!window.showOpenFilePicker || !window.showSaveFilePicker) {
       err.textContent = 'Bestätigen mit USB-Stick geht nur in Chrome oder Edge.';
-      seiteBestaetigen(hinweis, [err]);
-      return;
+      return { hinweis: hinweis, el: [err] };
     }
     var stick = null, datei = null; /* Inhalt und Handle der Stick-Datei */
     var waehlen = h('button', { class: 'btn voll', type: 'button', id: 'stick-bestaetigen', text: 'Mit USB-Stick bestätigen', onclick: lesen });
@@ -987,6 +999,7 @@
     function quittieren() {
       if (!stick) return;
       sperren(true); err.textContent = '';
+      if (S.server) return;
       var at = Math.max(Date.now(), S.submittedAt), d = new Date(at);
       var uhr = [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return (n < 10 ? '0' : '') + n; }).join('');
       var daten = lcDaten(at); delete daten.lc; daten.stick = { at: at };
@@ -997,6 +1010,8 @@
           submittedAt: S.submittedAt, at: at, hash: fingerabdruck, mac: C.hmac(stick.schluessel, fingerabdruck) }, null, 2);
         return ziel.createWritable().then(function (w) { return w.write(text).then(function () { return w.close(); }); });
       }).then(function () {
+        if (S.server) return;
+        serverStopp();
         S.stick = { at: at, id: stick.id, hash: fingerabdruck };
         stick = null; datei = null;
         save();
@@ -1004,8 +1019,157 @@
         abschluss(true);
       }, function (e) { fehler(e, 'Die Quittung konnte nicht gespeichert werden. Steckt der Stick noch?'); });
     }
-    seiteBestaetigen(hinweis + ' Erst dann siehst du dein Ergebnis und bekommst das PDF.', [h('div', { class: 'zeile stick' }, [waehlen, speichern]), err]);
-    waehlen.focus();
+    return { hinweis: hinweis + ' Erst dann siehst du dein Ergebnis und bekommst das PDF.', el: [h('div', { class: 'zeile stick' }, [waehlen, speichern]), err], fokus: waehlen };
+  }
+
+  /* ---------- Schulserver (Beta) ----------
+     Während des Tests gehen beim Verlassen einer Frage Zwischenstände an den Server. Nach der Abgabe meldet sich der
+     Schüler in einem eigenen Fenster mit dem Schulkonto an, der Server signiert den Fingerabdruck der Abgabe.
+     Ist er nicht erreichbar, bestätigt die Lehrkraft wie gewohnt mit Lehrer-Code oder USB-Stick. */
+  var SERVER_MS = 8000, SERVER_TAKT = 2000, SERVER_FRIST = 15 * 60000;
+  var standFrage = 0, standLaeuft = false, standNochmal = 0, serverLauf = null;
+
+  function sitzungsId() {
+    if (!S.serverSitzung) { S.serverSitzung = C.zufallB64url(16); save(); }
+    return S.serverSitzung;
+  }
+  /* Antwort: { status, daten }; Netzwerkfehler und Zeitüberschreitung lehnen ab */
+  function serverAnfrage(pfad, body) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var t = ctl ? setTimeout(function () { ctl.abort(); }, SERVER_MS) : 0;
+    var opt = { cache: 'no-store', credentials: 'omit', signal: ctl ? ctl.signal : undefined };
+    if (body) { opt.method = 'POST'; opt.headers = { 'Content-Type': 'application/json', Authorization: 'Bearer ' + M.server.token }; opt.body = JSON.stringify(body); }
+    return fetch(M.server.url + pfad, opt).then(function (r) {
+      return r.json().catch(function () { return null; }).then(function (d) { clearTimeout(t); return { status: r.status, daten: d }; });
+    }, function (e) { clearTimeout(t); throw e; });
+  }
+  function serverKopf() {
+    return { test: M.id, sitzung: sitzungsId(), vorname: String(S.first).slice(0, 100), nachname: String(S.last).slice(0, 100), klasse: String(S.cls || '').slice(0, 100) };
+  }
+
+  /* Zwischenstand: nur wenn sich Antworten geändert haben, höchstens ein Versuch gleichzeitig, Fehler bleiben still */
+  function standSenden(frage) {
+    if (!M.server || M.preview || !S || S.phase !== 'test') return;
+    if (standLaeuft) { standNochmal = frage; return; }
+    var stand = C.sha256hex(JSON.stringify([S.answers, S.revealed || {}])), lauf = S;
+    if (stand === S.serverStand) return;
+    standLaeuft = true;
+    var body = serverKopf();
+    body.frage = frage; body.daten = { answers: S.answers, revealed: S.revealed || {}, log: S.log || [], at: Date.now() };
+    serverAnfrage('/api/v1/stand', body).then(function (a) {
+      if (a.status === 200 && S === lauf) { S.serverStand = stand; save(); }
+    }).catch(function () {}).then(function () {
+      var n = standNochmal; standLaeuft = false; standNochmal = 0;
+      if (n && S === lauf) standSenden(n);
+    });
+  }
+
+  /* Alles, was in den Fingerabdruck der Abgabe eingeht */
+  function serverDaten() { var d = lcDaten(0); delete d.lc; return d; }
+  function serverStopp() {
+    var L = serverLauf;
+    if (!L) return;
+    serverLauf = null; L.aus = true;
+    clearInterval(L.takt); clearInterval(L.wache);
+    if (L.hoerer) window.removeEventListener('message', L.hoerer);
+  }
+  function viewServer() {
+    serverStopp();
+    var status = h('p', { class: 'hinweis', role: 'status', id: 'server-status' });
+    var box = h('div', { id: 'server-rueckfall', hidden: true });
+    var knopf = h('button', { class: 'btn voll', type: 'button', id: 'server-bestaetigen', text: 'Mit Schulkonto bestätigen', onclick: bestaetigen });
+
+    /* grund: erster Satz der Meldung; die Bestätigung am Gerät ist dieselbe wie ohne Schulserver */
+    function rueckfall(grund) {
+      var mitStick = M.server.rueckfall === 'stick';
+      status.className = 'fehler';
+      status.textContent = grund + ' Ruf deine Lehrkraft: Sie bestätigt die Abgabe ' + (mitStick ? 'mit ihrem USB-Stick.' : 'mit dem Lehrer-Code.');
+      knopf.textContent = 'Nochmal mit Schulkonto versuchen'; knopf.disabled = false; knopf.className = 'btn';
+      if (!S.serverRueckfall) {
+        S.serverRueckfall = true;
+        if (M.logBlur && S.log.length < 400) S.log.push({ type: 'event', kind: 'server', at: Date.now(), text: 'Rückfall ohne Schulserver: ' + grund, q: null });
+        save();
+      }
+      if (box.hidden) zeigeRueckfall();
+    }
+    function zeigeRueckfall() {
+      var teile = M.server.rueckfall === 'stick' ? stickTeile() : codeTeile();
+      teile.el.forEach(function (el) { box.appendChild(el); });
+      box.hidden = false;
+    }
+    var UNERREICHBAR = 'Der Schulserver ist nicht erreichbar.';
+
+    function annehmen(L, antwort) {
+      if (L.aus || L.prueft) return;
+      L.prueft = true;
+      C.serverAntwortPruefen(M.server, antwort, { test: M.id, sitzung: S.serverSitzung, hash: C.sha256hex(C.serverNachricht(serverDaten())) }).then(function (n) {
+        if (L.aus || !bestaetigungOffen()) return;
+        serverStopp();
+        if (!n) { rueckfall('Die Bestätigung vom Schulserver ist ungültig.'); return; }
+        S.server = { nutzlast: antwort.nutzlast, signatur: antwort.signatur, kid: antwort.kid };
+        save();
+        if (Z.h) zPlanen(true);
+        abschluss(true);
+      });
+    }
+
+    /* Auf die Bestätigung warten: Nachricht aus dem Fenster und, falls sie ausbleibt, Nachfragen beim Server */
+    function warten(L, ticket, popup) {
+      var fragt = false, zuSeit = 0, gemeldet = false, ende = Date.now() + SERVER_FRIST;
+      function fragen() {
+        if (L.aus || L.prueft || fragt) return;
+        fragt = true;
+        serverAnfrage('/api/v1/abgabe/status?ticket=' + encodeURIComponent(ticket)).then(function (a) {
+          fragt = false;
+          if (L.aus) return;
+          if (a.status === 200 && a.daten && a.daten.bestaetigt) annehmen(L, a.daten);
+          else if (a.status === 404) { serverStopp(); rueckfall(UNERREICHBAR); }
+        }, function () { fragt = false; });
+      }
+      L.hoerer = function (e) {
+        var d = e.data;
+        if (d && d.art === 'smue-server' && d.ticket === ticket) annehmen(L, d);
+      };
+      window.addEventListener('message', L.hoerer);
+      L.takt = setInterval(fragen, SERVER_TAKT);
+      /* Fenster ohne Ergebnis geschlossen: nach 3 s der Rückfall. Gefragt wird trotzdem weiter, denn manche
+         Anmeldeseiten kappen die Verbindung zum Fenster, dann gilt es fälschlich als geschlossen. */
+      L.wache = setInterval(function () {
+        if (L.prueft) return;
+        if (Date.now() >= ende) { serverStopp(); rueckfall(UNERREICHBAR); return; }
+        if (!popup.closed || gemeldet) return;
+        if (!zuSeit) { zuSeit = Date.now(); fragen(); }
+        else if (Date.now() - zuSeit >= 3000) { gemeldet = true; rueckfall(UNERREICHBAR); }
+      }, 500);
+    }
+
+    function bestaetigen() {
+      serverStopp();
+      var L = serverLauf = { aus: false };
+      var daten = serverDaten(), hash = C.sha256hex(C.serverNachricht(daten));
+      /* Das Fenster muss sofort im Klick aufgehen, sonst blockiert es der Browser */
+      var popup = window.open('about:blank', 'smue-server', 'width=520,height=720');
+      if (!popup) { serverStopp(); rueckfall('Das Anmeldefenster ließ sich nicht öffnen.'); return; }
+      knopf.disabled = true; status.className = 'hinweis'; status.textContent = 'Verbindung zum Schulserver …';
+      function zu() { try { popup.close(); } catch (e) { /* schon zu */ } }
+      function gescheitert() { if (L.aus) return; zu(); serverStopp(); rueckfall(UNERREICHBAR); }
+      daten.log = S.log || []; daten.at = Date.now();
+      var body = serverKopf();
+      body.daten = daten; body.nachricht_hash = hash; body.abgegeben = S.submittedAt;
+      serverAnfrage('/api/v1/abgabe', body).then(function (a) {
+        if (L.aus) return;
+        var d = a.daten || {};
+        if (a.status === 409 && d.nutzlast && d.signatur) { zu(); annehmen(L, d); return; }
+        if (a.status !== 200 || typeof d.ticket !== 'string' || !/^https:\/\//i.test(d.bestaetigen_url)) { gescheitert(); return; }
+        popup.location.href = d.bestaetigen_url;
+        knopf.disabled = false; status.textContent = 'Melde dich im neuen Fenster mit deinem Schulkonto an.';
+        warten(L, d.ticket, popup);
+      }).catch(gescheitert);
+    }
+
+    seiteBestaetigen('Bestätige deine Abgabe mit deinem Schulkonto. Erst dann siehst du dein Ergebnis und bekommst das PDF.', [h('div', { class: 'zeile stick' }, [knopf]), status, box]);
+    if (S.serverRueckfall) rueckfall(UNERREICHBAR);
+    else knopf.focus();
   }
 
   /* Python-Aufgaben, deren Tests in der Schüler-Datei stecken („Punkte zeigen“): Sie werden bei der Abgabe bewertet.
@@ -1414,6 +1578,10 @@
     if (M.teacher) facts.push(['Lehrkraft', M.teacher]);
     if (S.lc && S.lc.mac) facts.push(['Bestätigt', 'mit Lehrer-Code am ' + dt(S.lc.at) + ' Uhr']);
     if (S.stick && S.stick.hash) facts.push(['Bestätigt', 'mit USB-Stick am ' + dt(S.stick.at) + ' Uhr']);
+    if (S.server) {
+      var sn = JSON.parse(S.server.nutzlast);
+      facts.push(['Bestätigt', 'vom Schulserver (Beta) am ' + dt(sn.bestaetigt) + ' Uhr als ' + sn.login.name + ' (' + sn.login.kennung + ')']);
+    }
     if (S.browser) facts.push(['Browser', S.browser]);
     var plog = protocol();
     if (M.checks) facts.push(['Prüfknopf benutzt', Object.keys(S.checks || {}).reduce(function (n, k) { return n + S.checks[k]; }, 0) + ' Mal']);
@@ -1553,7 +1721,8 @@
     if (!SECRET) { doc.save(name); return Promise.resolve(null); }
     /* Prüfdaten: alle Rohdaten und zwei Signaturen. Sie liegen in einem eigenen PDF-Objekt und bleiben beim Lesen unsichtbar. */
     var pruef = C.b64Text(JSON.stringify({ v: 1, test: M.id, fp: selfPrint(), first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt,
-      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct }, lc: S.lc || undefined, stick: S.stick || undefined }));
+      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct }, lc: S.lc || undefined, stick: S.stick || undefined,
+      server: S.server || undefined, serverRueckfall: S.serverRueckfall || undefined, serverSitzung: S.serverSitzung || undefined }));
     var block = C.pruefBlock(pruef, C.hmac(SECRET, pruef));
     doc.internal.events.subscribe('postPutResources', function () {
       doc.internal.newObject();
@@ -1672,7 +1841,14 @@
   ['mousemove', 'keydown', 'pointerdown', 'wheel', 'touchstart'].forEach(function (t) {
     document.addEventListener(t, function () { if (S && S.phase === 'test') touch(); }, { passive: true, capture: true });
   });
-  document.addEventListener('focusin', function (e) { var n = qnr(e.target); if (n) currentQ = n; });
+  document.addEventListener('focusin', function (e) {
+    var n = qnr(e.target);
+    if (!n) return;
+    currentQ = n;
+    /* Alle Fragen untereinander: Zwischenstand, sobald ein Feld einer anderen Frage den Fokus bekommt */
+    if (!M.single && standFrage && n !== standFrage) standSenden(standFrage);
+    standFrage = n;
+  });
 
   function locked() { return M.lock && S && S.phase === 'test'; }
   /* In einer Python-Aufgabe (IDE) darf Code auch bei gesperrter Zwischenablage hin und her: kopieren aus den

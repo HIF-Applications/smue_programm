@@ -767,6 +767,66 @@
     return JSON.stringify([P.test, P.first, P.last, P.cls || '', P.startedAt, P.submittedAt, !!P.auto, P.answers || {}, P.revealed || {}, P.stick ? P.stick.at : 0]);
   }
 
+  /* ---------- Schulserver (Beta): Die Lehrkraft muss nicht ans Gerät, der Schüler meldet sich mit dem Schulkonto an ----------
+     Der Server signiert (ECDSA P-256) eine Nutzlast mit Fingerabdruck der Abgabe, Login und Serverzeit. Schüler-Datei und
+     Kontrolldatei kennen nur den öffentlichen Schlüssel. */
+  function serverNachricht(P) {
+    return JSON.stringify([P.test, P.first, P.last, P.cls || '', P.startedAt, P.submittedAt, !!P.auto, P.answers || {}, P.revealed || {}]);
+  }
+  function b64url(bytes) { return b64FromBytes(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); }
+  function zufallB64url(n) { return b64url(crypto.getRandomValues(new Uint8Array(n))); }
+  function webKrypto() { return typeof crypto !== 'undefined' && crypto.subtle || null; }
+  function serverSchluessel(jwk) {
+    var sub = webKrypto();
+    if (!sub) return Promise.reject(new Error('kein subtle'));
+    return new Promise(function (ok) { ok(sub.importKey('jwk', jwk, { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify'])); });
+  }
+  /* Antwort {nutzlast, signatur, kid} gegen den Schlüssel server {kid, jwk} und die erwarteten Werte soll {test, hash, sitzung?}.
+     Liefert die gelesene Nutzlast oder null. */
+  function serverAntwortPruefen(server, a, soll) {
+    var nein = Promise.resolve(null);
+    if (!a || a.kid !== server.kid || typeof a.nutzlast !== 'string' || !/^[A-Za-z0-9_-]{86}$/.test(a.signatur)) return nein;
+    return serverSchluessel(server.jwk).then(function (k) {
+      var sig = bytesFromB64(a.signatur.replace(/-/g, '+').replace(/_/g, '/') + '==');
+      return webKrypto().verify({ name: 'ECDSA', hash: 'SHA-256' }, k, sig, utf8(a.nutzlast));
+    }).then(function (ok) {
+      if (!ok) return null;
+      var n = JSON.parse(a.nutzlast);
+      if (n.kid !== server.kid || n.test !== soll.test || n.hash !== soll.hash || (soll.sitzung && n.sitzung !== soll.sitzung)) return null;
+      return typeof n.bestaetigt === 'number' && n.login ? n : null;
+    }).catch(function () { return null; });
+  }
+  /* „Abgaben prüfen“: P sind die Prüfdaten aus dem PDF, K die Kontrolldatei. grund: 'fehlt' | 'ungueltig' | 'kein-subtle' */
+  function serverPruefen(P, K) {
+    var nein = function (grund) { return { ok: false, grund: grund, login: null, bestaetigt: null }; };
+    if (!K || !K.server || !P || !P.server) return Promise.resolve(nein('fehlt'));
+    if (!webKrypto()) return Promise.resolve(nein('kein-subtle'));
+    return serverAntwortPruefen(K.server, P.server, { test: P.test, hash: sha256hex(serverNachricht(P)) }).then(function (n) {
+      return n ? { ok: true, grund: '', login: n.login, bestaetigt: n.bestaetigt } : nein('ungueltig');
+    });
+  }
+  /* Passt der eingetippte Name zum Namen aus dem Login? Wie app/namen.py im Schulserver: Reihenfolge, Akzente,
+     zweite Vornamen und kleine Tippfehler zählen nicht. */
+  function nameTeile(t) {
+    return String(t || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+      .normalize('NFKD').replace(/[\u0300-\u036f]/g, '').split(/[\s\-_.,;:'’()\/\\0-9]+/).filter(Boolean);
+  }
+  function aehnlich(a, b) {
+    var prev = [], i, j;
+    for (j = 0; j <= b.length; j++) prev[j] = 0;
+    for (i = 1; i <= a.length; i++) {
+      var cur = [0];
+      for (j = 1; j <= b.length; j++) cur[j] = a[i - 1] === b[j - 1] ? prev[j - 1] + 1 : Math.max(prev[j], cur[j - 1]);
+      prev = cur;
+    }
+    return 2 * prev[b.length] / (a.length + b.length) >= 0.8; /* gemeinsame Buchstabenfolge */
+  }
+  function nameWeichtAb(vorname, nachname, loginName, kennung) {
+    var login = nameTeile(loginName).concat(nameTeile(String(kennung || '').split('@')[0]));
+    var passt = function (eingabe) { return nameTeile(eingabe).some(function (a) { return login.some(function (b) { return aehnlich(a, b); }); }); };
+    return !(passt(vorname) && passt(nachname));
+  }
+
   /* Fingerabdruck einer Schüler-Datei: Einstellungen, Fragen und Programmcode */
   function fingerprint(parts) { return hex(sha256(parts.join('\n--\n'))); }
 
@@ -807,7 +867,55 @@
     r.earned = e; r.max = m; r.pct = m ? Math.floor(e / m * 1000 + 1e-6) / 10 : 0; r.note = gradeLabel(r.pct, K.grading);
     return e;
   }
-  function pruefen(bytes, K) {
+  /* Bestätigung am Schüler-Gerät (Lehrer-Code, USB-Stick); setzt Status und Hinweise in r */
+  function geraetBestaetigung(r, P, K) {
+    if (K.abgabecode) {
+      if (!P.lc || !P.lc.mac) { r.status = 'veraendert'; r.hinweise.push('Die Abgabe wurde nicht mit dem Lehrer-Code bestätigt.'); }
+      else if (!K.lcSchluessel) r.hinweise.push('Die Bestätigung mit dem Lehrer-Code konnte nicht geprüft werden.');
+      else if (hmac(K.lcSchluessel, lcNachricht(P)) !== P.lc.mac) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung mit dem Lehrer-Code passt nicht zu dieser Abgabe.'); }
+      else if (!(P.lc.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
+      else r.bestaetigt = P.lc.at;
+    }
+    if (K.stick) {
+      /* r.stickHash: damit „Abgaben prüfen“ Quittungen ohne PDF erkennt */
+      if (P.stick) r.stickHash = sha256hex(stickNachricht(P));
+      if (!P.stick || !P.stick.hash) { r.status = 'veraendert'; r.hinweise.push('Die Abgabe wurde nicht mit dem USB-Stick bestätigt.'); }
+      else if (P.stick.hash !== r.stickHash || P.stick.id !== K.stick.id) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung passt nicht zu dieser Abgabe.'); }
+      else if (!(P.stick.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
+      /* Ohne Quittung beweist das PDF nichts: der Schlüssel der Schüler-Datei lässt sich auslesen */
+      else if (!K.quittungen || !K.quittungen.length) { if (r.status === 'echt' || r.status === 'auffaellig') r.status = 'unbestaetigt'; r.hinweise.push('Quittungen vom Stick laden, um die Bestätigung zu prüfen.'); }
+      else if (!K.quittungen.some(function (q) { return q.hash === r.stickHash; })) { r.status = 'veraendert'; r.hinweise.push('Keine Quittung auf dem Stick: Die Abgabe wurde nicht vor Ort bestätigt.'); }
+      else r.bestaetigt = P.stick.at;
+    }
+  }
+  /* Mit Schulserver: seine Bestätigung zählt. Ohne sie nur die Rückfall-Bestätigung am Gerät.
+     server = Ergebnis von serverPruefen(P, K), vorher ermittelt (WebCrypto ist asynchron). */
+  function serverBestaetigung(r, P, K, server) {
+    var falsch = function (text) { r.status = 'veraendert'; r.hinweise.push(text); };
+    if (P.server) {
+      if (server && server.ok) {
+        var login = server.login;
+        r.bestaetigt = server.bestaetigt; r.serverLogin = login;
+        if (nameWeichtAb(P.first, P.last, login.name, login.kennung)) r.hinweise.push('Angemeldet als ' + login.name + ', eingetragen ist ' + r.name + '.');
+      } else if (server && server.grund === 'kein-subtle') {
+        r.status = 'ohne'; r.hinweise.push('Die Bestätigung vom Schulserver kann in diesem Browser nicht geprüft werden.');
+      } else falsch('Die Bestätigung vom Schulserver passt nicht zu dieser Abgabe.');
+      return;
+    }
+    var rueckfall = K.stick ? P.stick && P.stick.hash : P.lc && P.lc.mac;
+    if (!rueckfall) { falsch('Die Abgabe wurde weder mit dem Schulserver noch als Rückfall mit dem ' + (K.stick ? 'USB-Stick' : 'Lehrer-Code') + ' bestätigt.'); return; }
+    geraetBestaetigung(r, P, K);
+    if (r.bestaetigt || r.status === 'unbestaetigt') r.hinweise.push('Rückfall: ohne Schulserver bestätigt.');
+  }
+  /* Prüfdaten eines PDFs, null ohne oder bei beschädigten Daten */
+  function pruefDaten(bytes) {
+    var p = pruefStelle(bytes);
+    if (!p) return null;
+    var t = '';
+    for (var i = p.payloadAt; i < p.sigFileAt - 1; i++) t += String.fromCharCode(bytes[i]);
+    try { return JSON.parse(textB64(t.slice(0, t.lastIndexOf(':')))); } catch (e) { return null; }
+  }
+  function pruefen(bytes, K, server) {
     var r = { status: 'ohne', hinweise: [], name: '', cls: '', earned: null, max: null, pct: null, note: null, log: [], dauer: null };
     var p = pruefStelle(bytes);
     if (!p) { r.hinweise.push('Keine Prüfdaten im PDF. Es wurde neu gespeichert, gedruckt oder nicht mit dem Test erstellt.'); return r; }
@@ -837,24 +945,8 @@
     if (!okPayload) { r.status = 'veraendert'; r.hinweise.push('Die Prüfdaten wurden verändert.'); }
     if (!okDatei) { r.status = 'veraendert'; r.hinweise.push('Das PDF wurde nach der Abgabe verändert.'); }
     if (P.fp !== K.fp) { r.status = 'veraendert'; r.hinweise.push('Die Schüler-Datei wurde vor oder während des Tests verändert.'); }
-    if (K.abgabecode) {
-      if (!P.lc || !P.lc.mac) { r.status = 'veraendert'; r.hinweise.push('Die Abgabe wurde nicht mit dem Lehrer-Code bestätigt.'); }
-      else if (!K.lcSchluessel) r.hinweise.push('Die Bestätigung mit dem Lehrer-Code konnte nicht geprüft werden.');
-      else if (hmac(K.lcSchluessel, lcNachricht(P)) !== P.lc.mac) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung mit dem Lehrer-Code passt nicht zu dieser Abgabe.'); }
-      else if (!(P.lc.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
-      else r.bestaetigt = P.lc.at;
-    }
-    if (K.stick) {
-      /* r.stickHash: damit „Abgaben prüfen“ Quittungen ohne PDF erkennt */
-      if (P.stick) r.stickHash = sha256hex(stickNachricht(P));
-      if (!P.stick || !P.stick.hash) { r.status = 'veraendert'; r.hinweise.push('Die Abgabe wurde nicht mit dem USB-Stick bestätigt.'); }
-      else if (P.stick.hash !== r.stickHash || P.stick.id !== K.stick.id) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung passt nicht zu dieser Abgabe.'); }
-      else if (!(P.stick.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
-      /* Ohne Quittung beweist das PDF nichts: der Schlüssel der Schüler-Datei lässt sich auslesen */
-      else if (!K.quittungen || !K.quittungen.length) { if (r.status === 'echt' || r.status === 'auffaellig') r.status = 'unbestaetigt'; r.hinweise.push('Quittungen vom Stick laden, um die Bestätigung zu prüfen.'); }
-      else if (!K.quittungen.some(function (q) { return q.hash === r.stickHash; })) { r.status = 'veraendert'; r.hinweise.push('Keine Quittung auf dem Stick: Die Abgabe wurde nicht vor Ort bestätigt.'); }
-      else r.bestaetigt = P.stick.at;
-    }
+    if (K.server) serverBestaetigung(r, P, K, server);
+    else geraetBestaetigung(r, P, K);
     r.grading = K.grading;
     var e = bewerte(r, K, P), m = r.max;
     /* Python-Punkte, die die Schüler-Datei bei der Abgabe selbst gerechnet hat, stecken in den angezeigten Punkten.
@@ -909,7 +1001,8 @@
     sha256: sha256, hex: hex, hmac: hmac, b64Text: b64Text, textB64: textB64, fingerprint: fingerprint, pruefBlock: pruefBlock, pruefStelle: pruefStelle, siegeln: siegeln, pruefen: pruefen, utf8: utf8,
     mcDateien: mcDateien, mcProjekt: mcProjekt, mcAblauf: mcAblauf, mcLauf: mcLauf, mcPruefen: mcPruefen, mcB64: mcB64, mcBytes: mcBytes, mcAbweichung: mcAbweichung, megacardNachtragen: megacardNachtragen,
     lcNeu: lcNeu, lcNorm: lcNorm, lcSchluessel: lcSchluessel, pbkdf2Js: pbkdf2Js, lcPruefwert: lcPruefwert, lcNachricht: lcNachricht, LC_RUNDEN: LC_RUNDEN,
-    sha256hex: sha256hex, stickPruefwert: stickPruefwert, stickLesen: stickLesen, quittungLesen: quittungLesen, stickNachricht: stickNachricht
+    sha256hex: sha256hex, stickPruefwert: stickPruefwert, stickLesen: stickLesen, quittungLesen: quittungLesen, stickNachricht: stickNachricht,
+    serverNachricht: serverNachricht, serverAntwortPruefen: serverAntwortPruefen, serverPruefen: serverPruefen, serverSchluessel: serverSchluessel, nameWeichtAb: nameWeichtAb, pruefDaten: pruefDaten, zufallB64url: zufallB64url
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SMU = api;
