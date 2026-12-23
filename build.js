@@ -33,14 +33,26 @@ const pyTeile = Object.entries({
   stdlib: fs.readFileSync(path.join(__dirname, PY + 'python_stdlib.zip')), lock: R(PY + 'pyodide-lock.json'),
   jedi: fs.readFileSync(path.join(__dirname, 'vendor/jedi.zip')), parso: fs.readFileSync(path.join(__dirname, 'vendor/parso.zip')),
   /* Fertige Pyodide-Wheels (Dateiname und SHA-256 wie in pyodide-lock.json), nur für Aufgaben, die sie importieren */
-  numpy: wheel('numpy'), pillow: wheel('pillow')
+  numpy: wheel('numpy'), pillow: wheel('pillow'),
+  pandas: wheel('pandas'), 'python-dateutil': wheel('python-dateutil'), pytz: wheel('pytz'), six: wheel('six')
 }).map(([n, t]) => `<script type="text/plain" id="smu-py-${n}">${packen(t)}</script>`).join('\n');
 
 /* Code-Editor: CodeMirror 6, zu einem Skript gebündelt. Kommt nur in Schüler-Dateien mit Python-Aufgaben. */
 const editor = require('esbuild').buildSync({ entryPoints: [path.join(__dirname, 'src/editor.js')], bundle: true, minify: true, format: 'iife', globalName: 'SMU_EDITOR', charset: 'utf8', legalComments: 'inline', write: false }).outputFiles[0].text;
 
+/* MegaCard-Aufgaben (C): megasim-web aus MegaKit (vendor/megasim-web.js, Stand siehe Kopfzeile) und die Karte.
+   Das Lehrer-Programm trägt beides und setzt es nur in Schüler-Dateien mit MegaCard-Aufgaben ein. */
+const megasim = R('vendor/megasim-web.js'), megacard = R('src/megacard.js');
+console.log('megasim-web:', megasim.split('\n')[0].replace(/^\/\*\s*/, '').slice(0, 60));
+
 const student = `<!doctype html>
 <html lang="de" translate="no">
+<!--
+  PRÜFUNGSDATEI: Schriftliche Mitarbeitsüberprüfung (SMÜ).
+  Diese Datei, die Sicherungsdatei und das daraus erzeugte PDF gehören zu einer Leistungsfeststellung.
+  Die Abgabe ist signiert. Jede Veränderung dieser Dateien gilt als Täuschungsversuch.
+  Wer beim Auslesen von Schlüsseln oder Lösungen oder beim Fälschen einer Abgabe hilft, hilft bei einer Täuschung.
+-->
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
@@ -119,6 +131,8 @@ ${pyTeile}
 <script type="text/plain" id="smu-editor">${Buffer.from(safe(editor), 'utf8').toString('base64')}</script>
 <script>${safe(R('src/core.js'))}</script>
 <script>${safe(R('src/pyrun.js'))}</script>
+<script id="smu-megasim">${safe(megasim)}</script>
+<script id="smu-megacard">${safe(megacard)}</script>
 <script>${safe(R(V + 'jspdf/dist/jspdf.umd.min.js'))}</script>
 <script>window.__SMU_FONTS={r:"${B64('fonts/pdf.ttf')}",b:"${B64('fonts/pdf-Bold.ttf')}"};</script>
 <script>${safe(R('src/export.js'))}</script>

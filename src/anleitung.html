@@ -42,6 +42,7 @@
         <tr><td>Richtig oder falsch</td><td>Sie beurteilen eine Aussage.</td><td>Alle Punkte oder keine.</td></tr>
         <tr><td>Lückentext</td><td>Sie füllen Lücken aus oder wählen aus einer Liste.</td><td>Die Punkte werden gleichmäßig auf die Lücken verteilt.</td></tr>
         <tr><td>Python</td><td>Sie schreiben Code in einer kleinen IDE und führen ihn im Browser aus.</td><td>Code: Anteil deiner Tests, die bestehen. Unit-Test: rot am Fehler, grün an der Reparatur, Abzug je übersehenem Mutanten.</td></tr>
+        <tr><td>MegaCard (C)</td><td>Sie schreiben main.c für die MEGACARD und probieren es an der Karte im Browser aus.</td><td>Anteil der Prüfpunkte, an denen Display (und auf Wunsch LEDs) genau wie bei deiner Musterlösung aussehen.</td></tr>
         <tr><td>Tabelle ausfüllen</td><td>Sie füllen die gelben Zellen einer Tabelle aus, frei oder mit Auswahl.</td><td>Die Punkte werden gleichmäßig auf die Zellen verteilt.</td></tr>
       </tbody>
     </table></div>
@@ -125,7 +126,7 @@
 
     <h4>Unit-Test schreiben</h4>
     <p>Die Schüler sehen Programmcode mit einem Fehler, schreiben dazu einen Test mit <code>unittest</code> und führen ihn mit „▶ Test ausführen“ aus.</p>
-    <p>Die Aufgabe sieht aus wie eine kleine IDE: rechts der Dateibaum, oben Tabs, unten die Ausgabe. Ändern lässt sich nur <code>test.py</code>. Mit „Nebeneinander“ stehen Programmcode und Test gleichzeitig da. Beim Tippen erscheinen Vorschläge (Strg+Leertaste holt sie von Hand, Eingabe oder Tab übernimmt sie). Für Prüfungen kannst du sie je Frage abschalten.</p>
+    <p>Die Aufgabe sieht aus wie eine kleine IDE: rechts der Dateibaum, oben Tabs, unten die Ausgabe. Ändern lässt sich nur <code>test.py</code>. Mit „Nebeneinander“ stehen Programmcode und Test gleichzeitig da, über jeder Hälfte ihr Tab mit dem Dateinamen. Von selbst nebeneinander steht es nur bei breitem Bildschirm und wenn es Code zum Lesen gibt, nicht bei einer Datenbank als einziger zweiter Datei. Beim Tippen erscheinen Vorschläge (Strg+Leertaste holt sie von Hand, Eingabe oder Tab übernimmt sie). Für Prüfungen kannst du sie je Frage abschalten.</p>
     <p>Im Editor trägst du ein:</p>
     <ul>
       <li><b>Programmcode mit Fehler</b> und <b>Vorlage für den Test</b>: sehen die Schüler.</li>
@@ -139,14 +140,32 @@
     <h4>Punkte und Note nach der Abgabe</h4>
     <p>Ist „Punkte nach dem Ausführen zeigen“ an, wertet die Schüler-Datei die Aufgabe bei der Abgabe selbst aus. Das dauert einige Sekunden. Ergebnisseite und PDF zeigen dann Punkte und, mit Notenschlüssel, die Note. Ist die Option aus, steht dort „bewertet die Lehrkraft“, und eine Note gibt es für diesen Test noch nicht.</p>
     <p>„Abgaben prüfen“ führt den Code immer mit der Kontrolldatei neu aus. Weicht eine Punktzahl von der im Schüler-PDF ab, steht ein Hinweis dabei, und es gilt der nachgerechnete Wert.</p>
-    <h4>NumPy, Pillow und Bilder</h4>
-    <p>Importiert eine Python-Aufgabe <code>numpy</code> oder <code>PIL</code>, kommen diese Pakete in die Schüler-Datei (numpy rund 3 MB, Pillow rund 1 MB, der erste Start dauert dann etwas länger). Andere Pakete wie scipy oder matplotlib gibt es nicht.</p>
+    <h4>NumPy, Pillow, pandas und Bilder</h4>
+    <p>Importiert eine Python-Aufgabe <code>numpy</code>, <code>PIL</code> oder <code>pandas</code>, kommen diese Pakete in die Schüler-Datei (numpy rund 3 MB, Pillow rund 1 MB, pandas rund 7 MB mit seinen Hilfspaketen und numpy, der erste Start dauert dann etwas länger). Andere Pakete wie scipy oder matplotlib gibt es nicht.</p>
     <ul>
       <li><b>Bilder und Datendateien</b>: Mit „+ Dateien“ hängst du z. B. <code>frame_1.png</code> an. Die Datei liegt beim Ausführen neben dem Code, also <code>np.array(Image.open("frame_1.png"))</code> wie im Notebook. Sie wird nicht verkleinert, damit die Rechenergebnisse pixelgenau stimmen. Schüler sehen sie im Dateibaum als Bild.</li>
       <li><b>Bilder in der Ausgabe</b>: <code>zeige(feld)</code> zeigt ein Array als Bild (Werte 0 bis 255, oder True/False, oder 0 bis 1), <code>display(bild)</code> ein Pillow-Bild, auch mit <code>from IPython.display import display</code>. Sie erscheinen wie in Jupyter an ihrer Stelle zwischen der <code>print</code>-Ausgabe. In den Tests der Lehrkraft zeigen sie nichts an.</li>
       <li><b>Erwartete Ausgabe als Bild</b>: Das Bild der Frage (wie bei allen Fragen) mit Markdown-Text „Erwartete Ausgabe“ darüber.</li>
     </ul>
+    <h4>Datenbanken mit sqlite3 und pandas</h4>
+    <p>Mit „+ Dateien“ lässt sich auch eine SQLite-Datei (<code>.db</code>) anhängen. Sie liegt bei jedem Ausführen und bei jedem Test <b>frisch</b> neben dem Code. Änderungen der Schüler wirken sich also weder auf die nächste Aufgabe noch auf die Tests aus, die Aufgaben sind unabhängig voneinander lösbar. Im Dateibaum ist die Datei nur lesbar. <code>sqlite3</code> gehört zu Python, <code>pandas.read_sql(sql, connection)</code> gibt eine Tabelle als DataFrame aus.</p>
+    <ul>
+      <li><b>Aufgabe als Funktion:</b> Die Vorlage gibt eine Funktion vor, etwa <code>def aufgabe(connection)</code>, und einen Block <code>if __name__ == "__main__":</code> zum Ausprobieren. Die Tests rufen nur die Funktion auf, mit einer frischen Kopie der Datenbank.</li>
+      <li><b>Teilpunkte:</b> Es zählt der Anteil bestandener Tests. Teile deshalb die Prüfung in mehrere kleine Tests, zum Beispiel einen je eingefügter Zeile und je einen für „gespeichert“ (<code>commit()</code>).</li>
+      <li><b>Vorschläge:</b> Für <code>connection</code> und <code>cursor</code> als Parameter, für <code>sqlite3.</code> und <code>pd.</code> sowie für ein mit <code>pd.read_sql(…)</code> gelesenes DataFrame gibt es Vorschläge. Das erste Mal dauert es einige Sekunden, weil Python im Browser erst startet. Nicht vorgeschlagen werden SQL-Wörter in Texten.</li>
+    </ul>
     <p class="hinweis">Lies die Abgaben trotzdem: Wer sich mit Python gut auskennt, kann ein automatisches Ergebnis austricksen, zum Beispiel indem ein Test den Quelltext vergleicht, statt das Verhalten zu prüfen, oder indem Code <code>unittest</code> verändert.</p>
+
+    <h3>MegaCard: C-Programm mit Simulator</h3>
+    <p>Schüler schreiben <code>main.c</code> für die MEGACARD. Übersetzt und ausgeführt wird im Browser mit megasim-web aus MegaKit, ohne Internet und ohne Microchip Studio; die megalib ist immer dabei. Neben dem Editor steht die Karte mit Display, LEDs, Tastern S0–S3 und Poti zum Ausprobieren (Chrome oder Edge ab Version 137).</p>
+    <ul>
+      <li><b>Vorlage</b> sehen die Schüler, <b>weitere Dateien</b> (z. B. Bilder als Tabellen) nur lesend. Jede beginnt mit <code>// === datei: name.c ===</code>.</li>
+      <li><b>Ablauf</b>: je Zeile eine Zeit und was passiert, etwa <code>0.5 prüfen Start</code>, <code>1 S0 drücken</code>, <code>1.5 S0 loslassen</code>, <code>2 poti 512</code>. Die Zeit ist virtuell: <code>_delay_ms</code> zählt genau, jeder Schleifendurchlauf 1 µs. Derselbe Code ergibt deshalb immer dasselbe Bild.</li>
+      <li><b>Sollbilder</b> erzeugt der Knopf „Sollbilder erzeugen“ aus deiner Musterlösung. Die Musterlösung kommt nie in die Schüler-Datei, die Sollbilder schon (wahlweise sichtbar als „So soll es aussehen“).</li>
+      <li><b>Punkte</b>: Anteil der Prüfpunkte, an denen das Display genau stimmt (und, wenn eingestellt, die LEDs an PORTC). Bewertet wird bei der Abgabe; „Abgaben prüfen“ rechnet mit der Kontrolldatei nach und nennt die Prüfpunkte, die nicht stimmen.</li>
+      <li>Wie auf der Karte wirken Taster nur, wenn ihr Pin Eingang mit Pull-up ist. Ton ist nicht zu hören.</li>
+    </ul>
+    <p>Eine Schüler-Datei mit MegaCard-Aufgabe ist rund 2,4 MB groß (Compiler und Simulator rund 1 MB).</p>
 
     <h3>Bilder einfügen</h3>
     <p>Jede Frage kann ein Bild haben. Klicke bei der Frage auf „Bild hinzufügen“, ziehe das Bild in die Frage oder setze den Cursor in die Frage und füge es mit Strg+V ein. Möglich sind JPG, PNG, GIF und WebP bis 25 MB.</p>
@@ -205,10 +224,10 @@
     </table></div>
     <p>In jeder Stufe stecken alle Antworten signiert im PDF. Unter „Abgaben prüfen“ siehst du sie vollständig, mit „Einzelauswertung drucken“ je Schüler auf einer Seite.</p>
 
-    <h3>Unterlagen (PDF) im Test</h3>
-    <p>Schüler können im Test erlaubte Unterlagen lesen, zum Beispiel ein Datenblatt oder einen Schaltplan. Die PDFs werden in die Schüler-Datei eingebaut, du verteilst also weiterhin nur die eine HTML-Datei.</p>
+    <h3>Unterlagen (PDF oder HTML) im Test</h3>
+    <p>Schüler können im Test erlaubte Unterlagen lesen, zum Beispiel ein Datenblatt, einen Schaltplan oder die megalib-Doku. Die Unterlagen werden in die Schüler-Datei eingebaut, du verteilst also weiterhin nur die eine HTML-Datei.</p>
     <ol>
-      <li>Klicke im Abschnitt „Unterlagen (PDF)“ auf „PDF hinzufügen“ und wähle die Datei. Für weitere Unterlagen wiederholst du das, mehrere PDFs sind möglich.</li>
+      <li>Klicke im Abschnitt „Unterlagen (PDF oder HTML)“ auf „Unterlage hinzufügen“ und wähle die Datei. Für weitere Unterlagen wiederholst du das.</li>
       <li>Gib jeder Unterlage einen Namen, zum Beispiel „Datenblatt ATmega16A“. Unter diesem Namen wählen Schüler sie im Test aus.</li>
       <li>Mit „Entfernen“ nimmst du eine Unterlage wieder heraus.</li>
       <li>Prüfe die Unterlagen in der Vorschau und erzeuge dann die Schüler-Datei.</li>
@@ -220,9 +239,37 @@
       <li>Die Seiten werden direkt im Test gezeichnet: kein eigenes Fenster, keine Links, kein Kopieren. Vollbild und Protokoll gelten weiter.</li>
       <li>Große PDFs machen die Schüler-Datei entsprechend größer. Die Größe steht in der Liste.</li>
     </ul>
+    <p><b>HTML-Seiten</b> (eine einzige Datei, z. B. <code>megalib-doku.html</code> von der MegaKit-Doku-Seite) zeigt der Test so, wie sie sind: Reiter, Suche und Links innerhalb der Seite funktionieren.</p>
+    <ul>
+      <li>Die Seite läuft abgeschottet vom Test (<code>sandbox</code> ohne gleiche Herkunft): Sie kommt nicht an Fragen, Antworten oder Schlüssel, kann keine Fenster öffnen und nicht weg navigieren. Bilder müssen in der Datei stecken, aus dem Internet lädt sie nichts nach.</li>
+      <li>Aus einer HTML-Seite dürfen Schüler Text kopieren und in ihren Code einfügen (MegaCard- und Python-Aufgaben), auch wenn Kopieren sonst gesperrt ist. Jedes Kopieren steht mit dem Text im Protokoll. Fremder Text von außerhalb bleibt gesperrt.</li>
+      <li>Ein Klick in die Seite ist kein Fensterwechsel. Wer aus der Seite heraus in ein anderes Programm wechselt, steht wie sonst im Protokoll.</li>
+      <li>Eine HTML-Seite führt ihre eigenen Skripte aus. Nimm nur Seiten, denen du vertraust.</li>
+    </ul>
 
     <h3>Speicherordner für das PDF</h3>
     <p>In Chrome und Edge können Schüler auf der Start- und der Ergebnisseite mit „Ordner wählen“ festlegen, wohin das PDF gespeichert wird, zum Beispiel in den Ordner mit der Testdatei. Der Browser merkt sich die Wahl und fragt eventuell einmal nach der Erlaubnis. Ohne Wahl oder in anderen Browsern landet das PDF wie bisher im Download-Ordner. Den Ordner der Testdatei kann ein Browser nicht selbst erkennen.</p>
+
+    <h3>Sicherungsdatei gegen Abstürze</h3>
+    <p>Ist „Sicherungsdatei verlangen“ an (Standard bei neuen Tests), legen Schüler vor dem Start mit „Sicherungsdatei anlegen“ eine Datei an. Der Speichern-Dialog schlägt den Download-Ordner und einen Namen wie <code>Sicherung_Test_Huber_Lena.json</code> vor, ein Klick auf „Speichern“ genügt. Ohne Sicherungsdatei startet der Test nicht.</p>
+    <ul>
+      <li>Nach jeder Änderung schreibt der Test den Stand in diese Datei, spätestens nach 4 Sekunden. Oben im Test steht „Gesichert 10:42:15“. Klappt das Schreiben nicht, steht dort rot „Sicherung unterbrochen“ mit dem Knopf „Wieder verbinden“, und das Protokoll vermerkt es.</li>
+      <li>Die Datei übersteht, was den Browser-Speicher löscht: Gast- und Inkognito-Modus, gelöschte Browserdaten, einen Absturz. Antworten und Zeit stehen darin, der Startcode nicht. Sie ist signiert wie das PDF, eine veränderte Datei (etwa mit mehr Zeit) wird abgelehnt.</li>
+      <li><b>Nach einem Absturz:</b> Testdatei wieder öffnen, bei einem Startcode diesen eintragen, „Nach einem Absturz: Sicherung öffnen“ klicken und die Datei wählen. Der Browser fragt dann einmal „Änderungen speichern?“, das bestätigen, sonst wird nicht weiter gesichert. Der Test geht dort weiter, wo die Sicherung war. Die Zeit ist inzwischen weitergelaufen, ist sie abgelaufen, wird sofort abgegeben. Im Protokoll steht „Aus der Sicherungsdatei wiederhergestellt“ mit dem Stand.</li>
+      <li>Nach dem Neuladen im normalen Fenster geht der Test aus dem Browser-Speicher weiter. Die Sicherung braucht dann einen Klick auf „Wieder verbinden“, weil der Browser die Schreiberlaubnis nach einem Neustart neu erfragt.</li>
+      <li>Getestet in Chrome und Edge, jeweils normal, im privaten Fenster und als Gast. Andere Browser können keine Sicherungsdatei schreiben, dort startet der Test ohne sie, das Protokoll vermerkt es.</li>
+      <li>Ob ein Fenster privat ist, verraten Chrome und Edge der Seite nicht. Liegen aber Daten eines früheren Starts im Browser, steht im Protokoll „Browser mit Daten eines früheren Starts“: Dann war es sicher kein frisches privates Fenster. Fehlt der Eintrag, ist das kein Beweis für ein privates Fenster. Auf einem Gerät, an dem nacheinander mehrere Schüler arbeiten, steht der Eintrag ab dem zweiten.</li>
+    </ul>
+
+    <h3>Abgabe mit Lehrer-Code bestätigen</h3>
+    <p>Ist „Abgabe mit Lehrer-Code bestätigen“ an, zeigt das Programm nach dem Erzeugen einen Code wie <code>K7M2-X9PQ</code>. Er steht auch in der Kontrolldatei, nicht aber in der Schüler-Datei. Jede erzeugte Schüler-Datei bekommt einen neuen Code.</p>
+    <ul>
+      <li>Nach dem Abgeben, auch wenn die Zeit abgelaufen ist, sehen Schüler nur „Abgegeben“ und ein Feld für den Lehrer-Code. Du gehst hin und tippst ihn ein, Groß- und Kleinschreibung und der Bindestrich sind egal. Erst dann erscheinen Ergebnis und PDF.</li>
+      <li>Damit ist jede Abgabe mit deinem Code signiert. Wer später zu Hause Antworten im PDF ändert und neu signiert, hat den Code nicht. „Abgaben prüfen“ zeigt dann „verändert“. Bei einer echten Abgabe steht „Mit Lehrer-Code bestätigt um …“ beim Status.</li>
+      <li>Sag den Code nicht laut an und lass niemanden zusehen. Ein falscher Code steht im Protokoll.</li>
+      <li>Grenzen: Der Code wird auf dem Schüler-Gerät eingetippt. Eine präparierte Testdatei oder eine Browser-Erweiterung könnte ihn mitlesen. Dann kann dieser Schüler für diesen einen Test neu signieren, deshalb gilt der Code nur für diese Schüler-Datei. Erraten lässt er sich praktisch nicht: Er hat 8 Zeichen und wird absichtlich langsam geprüft.</li>
+      <li>Wird das Fenster neu geladen, kommt wieder die Bestätigungsseite. Mit Sicherungsdatei übersteht sie auch einen Absturz.</li>
+    </ul>
 
     <h3>Schüler-Datei verteilen</h3>
     <p>Schüler bekommen <b>nur die HTML-Datei</b>. Die <code>_Kontrolle.json</code> bleibt bei dir und wird nie verteilt: Sie enthält die Lösungen. Die HTML-Datei enthält alles, was der Test braucht: Fragen, Bilder, Unterlagen, Timer und PDF-Funktion. Sie läuft ohne Internet.</p>
@@ -240,7 +287,8 @@
       <li>Lass alle die Datei in Chrome oder Edge öffnen. Mit „Nur Chrome oder Edge“ (Standard) startet der Test in anderen Browsern nicht, Schüler sehen dann eine Anleitung. Der Safe Exam Browser ist erlaubt.</li>
       <li>Sag den Startcode an, falls du einen vergeben hast.</li>
       <li>Schüler tragen ihren Namen ein und klicken auf „Test starten“. Ab dann läuft die Zeit.</li>
-      <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf. Mit „Abgabe mit Abgabe-Code bestätigen“ ruft dich der Schüler stattdessen an den Platz: Du tippst den Abgabe-Code ein, erst dann entsteht das PDF.</li>
+      <li>Mit Lehrer-Code: Nach der Abgabe tippst du deinen Code am Gerät ein.</li>
+      <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf.</li>
       <li>Sammle die PDFs im Original ein, zum Beispiel über Moodle oder per E-Mail. Ausdrucke und „Als PDF drucken“ sind nicht prüfbar. Wirf gleich einen Blick auf die Ergebnisseite, dort siehst du auch die Zahl der Protokolleinträge.</li>
       <li>Soll eine weitere Person am selben Computer arbeiten, klicke auf „Für die nächste Person freigeben“ und gib die Lehrer-PIN ein. Im selben Browser läuft immer nur ein Durchgang gleichzeitig. Sonst sieht die nächste Person das Ergebnis der vorherigen.</li>
     </ol>
@@ -264,17 +312,6 @@
       </tbody>
     </table></div>
 
-    <h3>Abgabe mit Abgabe-Code bestätigen</h3>
-    <p>Ohne diese Option liegt der Schlüssel, mit dem jedes Schüler-PDF signiert wird, in der Schüler-Datei. Wer sich sehr gut auskennt, kann ihn auslesen und ein verändertes PDF neu signieren. Mit der Option gibt es diesen Schlüssel in der Schüler-Datei nicht mehr:</p>
-    <ul>
-      <li>Beim Einschalten erzeugt das Programm einen zufälligen Abgabe-Code mit 8 Zeichen, zum Beispiel <code>K7MQ-4TXR</code>. „Neuer Code“ erzeugt einen anderen.</li>
-      <li>Nach der Abgabe sieht der Schüler seine Punkte und ein Feld für den Code. Du tippst ihn am Platz ein, Groß- und Kleinschreibung und der Bindestrich sind egal. Erst dann wird das PDF signiert und gespeichert. Ist die Zeit abgelaufen, gilt dasselbe.</li>
-      <li>Aus dem Code wird der Schlüssel berechnet, absichtlich langsam (PBKDF2 mit 600 000 Runden). Durchprobieren aller Codes dauert Jahre. Der Code steht nur im Entwurf und in der Kontrolldatei.</li>
-      <li>Das Programm vergisst den Schlüssel sofort wieder. Lädt der Schüler die Seite neu und braucht das PDF noch einmal, gibst du den Code erneut ein.</li>
-      <li>Tippe den Code so, dass niemand zusieht. Ein Schüler, der die Schüler-Datei vorher umbaut, könnte die Eingabe mitschreiben. Ganz verhindern lässt sich das nicht, weil der Test ohne Internet läuft. Ein neuer Code für jeden Test begrenzt den Schaden.</li>
-      <li>In der Vorschau wird kein Code abgefragt. Die Lehrer-PIN zum Freigeben für die nächste Person bleibt wie bisher.</li>
-    </ul>
-
     <h3>Abgaben prüfen</h3>
     <p>Beim Erzeugen entstehen zwei Dateien: die Schüler-Datei und eine Kontrolldatei mit der Endung <code>_Kontrolle.json</code>. Gib die Kontrolldatei nie weiter und bewahre sie gut auf. Sie enthält die Lösungen und den Schlüssel zum Prüfen. Ohne sie lassen sich die Abgaben nicht prüfen, und sie kann nicht wiederhergestellt werden.</p>
     <h4>Was steckt in der Kontrolldatei?</h4>
@@ -282,9 +319,10 @@
       <thead><tr><th>Inhalt</th><th>Wozu</th></tr></thead>
       <tbody>
         <tr><td>Kennung des Tests</td><td>Ein PDF aus einem anderen Test wird als „anderer Test“ erkannt.</td></tr>
-        <tr><td>Schlüssel</td><td>Jedes Schüler-PDF wird bei der Abgabe damit signiert. So fällt auf, wenn ein PDF nachträglich verändert wurde. Mit Abgabe-Code steht hier zusätzlich der Code.</td></tr>
+        <tr><td>Schlüssel</td><td>Jedes Schüler-PDF wird bei der Abgabe damit signiert. So fällt auf, wenn ein PDF nachträglich verändert wurde.</td></tr>
         <tr><td>Fingerabdruck der Schüler-Datei</td><td>Zeigt, ob jemand an der HTML-Datei etwas verändert hat.</td></tr>
         <tr><td>Fragen mit Lösungen</td><td>Damit rechnet das Programm die Punkte aus den Antworten im PDF selbst nach und zeigt die Einzelauswertung.</td></tr>
+        <tr><td>Lehrer-Code (wenn eingeschaltet)</td><td>Prüft, ob du die Abgabe am Gerät bestätigt hast.</td></tr>
         <tr><td>Erlaubte Zeit und Notenschlüssel</td><td>Für den Status „auffällig“ und die Note.</td></tr>
       </tbody>
     </table></div>
@@ -301,12 +339,13 @@
       <tbody>
         <tr><td>echt</td><td>Keine Veränderung gefunden, die Punkte stimmen.</td></tr>
         <tr><td>auffällig</td><td>Die Datei ist unverändert, aber die Bearbeitungszeit liegt über der erlaubten Zeit.</td></tr>
-        <tr><td>verändert</td><td>PDF, Prüfdaten, Punkte oder Schüler-Datei wurden verändert.</td></tr>
+        <tr><td>verändert</td><td>PDF, Prüfdaten, Punkte oder Schüler-Datei wurden verändert, oder die Bestätigung mit dem Lehrer-Code fehlt oder passt nicht.</td></tr>
         <tr><td>nicht prüfbar</td><td>Das PDF hat keine Prüfdaten, zum Beispiel weil es neu gespeichert oder ausgedruckt wurde. Lass es dir im Original geben.</td></tr>
         <tr><td>anderer Test</td><td>Das PDF gehört nicht zu dieser Kontrolldatei. Stammt es aus demselben Entwurf (Vorschau oder früher erzeugte Schüler-Datei), stehen Antworten und Punkte trotzdem unter „Antworten“, bewertet mit den Lösungen dieser Kontrolldatei. Das ist nur zur Ansicht: Echtheit ist nicht geprüft, eine Note gibt es nicht.</td></tr>
       </tbody>
     </table></div>
-    <p>Wichtig: Veränderungen werden erkannt, aber nicht verhindert. Ohne Abgabe-Code muss der Schlüssel auf dem Gerät der Schüler liegen, weil der Test ohne Internet läuft. Wer sehr gute Kenntnisse hat, könnte ihn auslesen. Lass die Schüler ihr PDF deshalb möglichst gleich nach der Abgabe hochladen, oder schalte „Abgabe mit Abgabe-Code bestätigen“ ein.</p>
+    <p>Auf der Startseite und im Quelltext der Schüler-Datei steht ein Hinweis, dass es sich um eine Prüfung handelt und jede Veränderung der Testdatei, der Sicherungsdatei oder des PDFs als Täuschungsversuch gilt. Er schreckt ab und schafft Klarheit, falls es zu Konsequenzen kommt. Gegen jemanden, der den Schlüssel ausliest, schützt erst die sofortige Abgabe in einer Teams-Aufgabe mit Schlusszeit: Teams hält die Zeit fest, ein später gefälschtes PDF kommt zu spät.</p>
+    <p>Wichtig: Veränderungen werden erkannt, aber nicht verhindert. Der Schlüssel muss auf dem Gerät der Schüler liegen, weil der Test ohne Internet läuft. Wer sehr gute Kenntnisse hat, könnte ihn auslesen. Lass die Schüler ihr PDF deshalb möglichst gleich nach der Abgabe hochladen.</p>
 
     <h3>Gut zu wissen</h3>
     <ul>
@@ -314,7 +353,7 @@
       <li>In Chrome und Edge merkt sich das Programm die geladene oder gespeicherte Entwurfsdatei. „Entwurf speichern“ überschreibt sie dann ohne Nachfrage. Gibt es noch keine Datei oder hast du den Titel geändert, öffnet sich der Speichern-Dialog im Ordner der bisherigen Datei. „Neu“ vergisst die Datei.</li>
       <li>Das Programm gibt es online und als Datei <code>Smue-Programm.html</code>. Die Datei läuft ohne Internet. Die Online-Version braucht eine Verbindung.</li>
       <li>Die heruntergeladene Datei schaut beim Start nach, ob es eine neuere Version gibt (nur mit Internet). Dann erscheint oben ein Hinweis. „Jetzt aktualisieren“ schreibt in Chrome und Edge die neue Version über die Datei und startet sie neu. Beim ersten Mal wählst du dazu im Speichern-Dialog genau die Datei, die gerade offen ist, danach merkt sich das Programm sie. Entwurf und Unterlagen bleiben erhalten. In anderen Browsern landet die neue Datei im Download-Ordner und du öffnest sie selbst.</li>
-      <li>Neu laden schadet nicht: Antworten und Zeit bleiben erhalten.</li>
+      <li>Neu laden schadet nicht: Antworten und Zeit bleiben erhalten. Im Gast- oder Inkognito-Modus gilt das nur, solange das Fenster offen ist. Nach dem Schließen hilft nur die Sicherungsdatei.</li>
       <li>Die Zahl 1.234 zählt als 1234 und als 1,234. Eine Antwort ist richtig, wenn eine der beiden Lesarten passt.</li>
       <li>Ein Protokoll betrifft Schüler direkt. Sie werden vor dem Start informiert. Kläre den Einsatz trotzdem mit der Schulleitung und dem Datenschutz ab.</li>
       <li>Die Kontrolle läuft auf dem Gerät der Schüler. Wer sich sehr gut auskennt, kann Lösungen auslesen oder das PDF verändern. Für Prüfungen mit hohem Einsatz reicht das nicht.</li>

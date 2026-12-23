@@ -6,9 +6,10 @@
   var KEY = 'smue:' + M.id;
   var app = document.getElementById('app');
   var Q = null, S = null, SECRET = '', timerId = 0, warned = {};
-  var LETZTES = null; /* mit Abgabe-Code: das signierte PDF dieser Sitzung, der Schlüssel selbst wird nie behalten */
   var openLeave = null, currentQ = null, guardBar = null, testMain = null, ignoreBlurUntil = 0, lastReturn = null;
   var watcher = 0, B = null, panelOpen = false, small = false, lastActive = 0, idleFrom = 0;
+  /* Sicherungsdatei (siehe „Sicherungsdatei“ weiter unten): h = Datei-Handle, el = Statuszeile im Test */
+  var Z = { h: null, busy: false, dirty: false, timer: 0, first: 0, ok: 0, fehler: '', ohne: '', el: null, fp: '' };
 
   function load() {
     if (M.preview) return null;
@@ -17,8 +18,13 @@
   function save() {
     if (M.preview) return;
     try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) { /* ohne Speicher läuft der Test weiter */ }
+    if (Z.h) zPlanen();
   }
-  function wipe() { try { localStorage.removeItem(KEY); } catch (e) { /* nichts zu tun */ } }
+  function wipe() {
+    try { localStorage.removeItem(KEY); } catch (e) { /* nichts zu tun */ }
+    clearTimeout(Z.timer); Z.h = null; Z.ok = 0; Z.fehler = ''; Z.ohne = '';
+    zMerken(null);
+  }
 
   function h(tag, attrs, kids) {
     var el = document.createElement(tag);
@@ -66,7 +72,8 @@
     check: 'Prüfknopf benutzt', paste: 'Einfügen', copy: 'Kopieren', menu: 'Rechtsklick', key: 'Tastenkürzel', tried: 'Tastenkürzel versucht (gesperrt)', screen: 'Vollbild verlassen',
     panel: 'Seitenleiste oder Entwicklertools', size: 'Fenstergröße', ext: 'Fremde Inhalte auf der Seite', burst: 'Text auf einmal eingetragen',
     back: 'Antwort kurz nach der Rückkehr', idle: 'Keine Aktivität', reload: 'Seite neu geladen', monitor: 'Zweiter Bildschirm',
-    reveal: 'Frage aufgelöst', skip: 'Frage übersprungen', nofs: 'Kein Vollbild möglich', nav: 'Seite verlassen versucht (Zurück, Wischgeste)'
+    reveal: 'Frage aufgelöst', skip: 'Frage übersprungen', nofs: 'Kein Vollbild möglich', nav: 'Seite verlassen versucht (Zurück, Wischgeste)',
+    profil: 'Browser mit Daten eines früheren Starts', zw: 'Sicherungsdatei', lc: 'Lehrer-Code falsch eingegeben'
   };
   var lastLog = {}, seenOnce = {};
   function logging() { return M.logBlur && S && S.phase === 'test'; }
@@ -259,6 +266,7 @@
       var c = code ? code.value : '';
       var data = C.unseal(SEALED, M.id, c);
       if (!data) { err.textContent = 'Dieser Startcode stimmt nicht. Frag deine Lehrkraft.'; err.hidden = false; code && code.focus(); return; }
+      if (zPflicht() && !Z.h && !Z.ohne) { err.textContent = 'Wähle zuerst die Sicherungsdatei (Knopf „Sicherungsdatei anlegen“). Sie rettet deine Antworten, falls der Computer abstürzt.'; err.hidden = false; return; }
       var go = function (fsOk) { begin(data, f, l, cls ? cls.value.trim() : M.cls, c, fsOk); };
       if (M.fullscreen) enterFs().then(go); else go(false);
     } }, [
@@ -277,6 +285,7 @@
         h('li', { text: 'Die Zeit läuft ab dem Klick auf „Test starten“.' }),
         h('li', { text: 'Wenn die Zeit abläuft, wird dein Test automatisch abgegeben.' }),
         h('li', { text: 'Du kannst die Seite neu laden: Antworten und Zeit bleiben erhalten.' }),
+        h('li', { class: 'pruefhinweis', text: 'Dies ist eine Prüfung. Deine Abgabe ist signiert. Jede Veränderung der Testdatei, der Sicherungsdatei oder des PDFs gilt als Täuschungsversuch.' }),
         M.checks ? h('li', { text: M.checks.mode === 'frage' ? 'Bei jeder Frage kannst du deine Antwort ' + M.checks.n + ' Mal prüfen.' : 'Du kannst deine Antworten insgesamt ' + M.checks.n + ' Mal prüfen. Teil dir das gut ein.' }) : null,
         M.reveal ? h('li', { text: 'Mit „Auflösen“ siehst du die richtige Antwort einer Frage. Diese Frage bringt dann 0 Punkte.' }) : null,
         M.fullscreen ? h('li', { text: 'Der Test läuft im Vollbild. Wenn du es verlässt, verschwinden die Fragen, bis du zurückkehrst. Die Zeit läuft weiter.' }) : null,
@@ -285,6 +294,7 @@
       ]),
       err,
       folderRow(),
+      zStartZeile(first, last, code, err),
       h('div', {}, [h('button', { class: 'btn voll', type: 'submit', text: 'Test starten' })])
     ]);
     app.append(h('main', { class: 'seite' }, [kopf(), form,
@@ -303,7 +313,10 @@
     S = { phase: 'test', first: f, last: l, cls: cls || '', code: code, startedAt: now, endsAt: now + M.minutes * 60000,
       order: order, opts: opts, answers: {}, blurs: 0, log: [], fsOk: !!fsOk, checks: {}, checked: {}, revealed: {}, browser: BROWSER_NAME[browser()] };
     if (M.fullscreen && !fsOk) logE('nofs', 'Vollbild war auf diesem Gerät nicht möglich');
+    profilHinweis();
+    if (Z.ohne) logE('zw', 'Ohne Sicherungsdatei gestartet: ' + Z.ohne);
     save();
+    if (Z.h) { zMerken(Z.h); zPlanen(true); }
     falleStellen();
     viewTest();
   }
@@ -370,7 +383,7 @@
     showCheck(q); refreshChecks();
   }
   function checkRow(q, n) {
-    if ((!M.checks && !M.reveal) || q.type === 'python') return []; /* Python-Aufgaben prüft der eigene Ausführen-Knopf */
+    if ((!M.checks && !M.reveal) || q.type === 'python' || q.type === 'megacard') return []; /* Python-Aufgaben prüft der eigene Ausführen-Knopf */
     return [h('div', { class: 'pruefzeile' }, [
       M.checks ? h('button', { class: 'btn klein', type: 'button', id: 'pruef-' + q.id, title: M.checks.mode === 'frage' ? 'Prüft deine Antwort. Diese Prüfungen gelten nur für diese Frage.' : 'Prüft deine Antwort. Alle Fragen teilen sich diese Prüfungen.', onclick: function () { runCheck(q, n); } }) : null,
       M.checks ? h('span', { class: 'pruef-ergebnis', id: 'pruef-msg-' + q.id, role: 'status' }) : null,
@@ -476,19 +489,26 @@
     Object.keys(dateien).forEach(function (k) { if (k !== EIGENE) sichtbar[k] = dateien[k]; });
     if (art === 'code' && q.py.testsZeigen && q.py.tests) sichtbar[C.pyTestName(q)] = q.py.tests;
     var namen = Object.keys(sichtbar), zelle = !namen.length;
-    var quellName = namen[0], aktiv = EIGENE, geteilt = !zelle && window.innerWidth >= 1200, quellen = {};
+    var quellName = namen[0], aktiv = EIGENE, quellen = {};
+    /* Von selbst nebeneinander nur, wenn es etwas zu lesen gibt, nicht bei einer bloßen Datenbank als Anhang */
+    var geteilt = !zelle && window.innerWidth >= 1200 && namen.some(function (k) { return typeof sichtbar[k] === 'string'; });
     var flaecheQuelle = h('div', { class: 'ide-flaeche quelle' }), flaecheTest = h('div', { class: 'ide-flaeche test', id: 'a-' + q.id });
     var tabTest = h('button', { type: 'button', class: 'ide-tab', role: 'tab', title: EIGENE, text: EIGENE.split('/').pop() + ' ✎', onclick: function () { zeigen(EIGENE); } });
     var tabQuelle = h('button', { type: 'button', class: 'ide-tab', role: 'tab', onclick: function () { zeigen(quellName); } });
     var teilen = h('button', { type: 'button', class: 'btn klein still', id: 'py-teilen-' + q.id, text: 'Nebeneinander', title: 'Die Dateien der Aufgabe und deine Datei gleichzeitig zeigen', onclick: function () { geteilt = !geteilt; stand(); } });
     var wurzel = h('div', { class: 'ide' + (zelle ? ' zelle' : '') });
+    /* Nebeneinander: Jede Hälfte hat ihre eigene Tab-Leiste, die Tabs wandern dafür aus der gemeinsamen Leiste darüber */
+    var leiste = h('div', { class: 'ide-leiste', role: 'tablist' }), platz = h('span', { class: 'platz' });
+    var kopfQuelle = h('div', { class: 'ide-kopf quelle', role: 'tablist' }), kopfTest = h('div', { class: 'ide-kopf test', role: 'tablist' });
     function stand() {
       if (zelle) return;
       wurzel.classList.toggle('geteilt', geteilt);
       teilen.setAttribute('aria-pressed', geteilt ? 'true' : 'false');
       tabQuelle.textContent = quellName.split('/').pop() + ' 🔒'; tabQuelle.title = quellName;
-      tabTest.setAttribute('aria-selected', aktiv === EIGENE ? 'true' : 'false');
-      tabQuelle.setAttribute('aria-selected', aktiv !== EIGENE ? 'true' : 'false');
+      if (geteilt) { kopfQuelle.append(tabQuelle); kopfTest.append(tabTest); }
+      else { leiste.insertBefore(tabQuelle, platz); leiste.insertBefore(tabTest, tabQuelle); }
+      tabTest.setAttribute('aria-selected', geteilt || aktiv === EIGENE ? 'true' : 'false');
+      tabQuelle.setAttribute('aria-selected', geteilt || aktiv !== EIGENE ? 'true' : 'false');
       flaecheTest.hidden = !geteilt && aktiv !== EIGENE;
       flaecheQuelle.hidden = !geteilt && aktiv === EIGENE;
       Array.prototype.forEach.call(flaecheQuelle.children, function (el) { el.hidden = el.getAttribute('data-datei') !== quellName; });
@@ -567,24 +587,126 @@
       }).then(function () { knopf.disabled = false; });
     } });
     var mitte = h('div', { class: 'ide-mitte' }, [
-      h('div', { class: 'ide-flaechen' }, [flaecheQuelle, flaecheTest]),
+      h('div', { class: 'ide-flaechen' }, [zelle ? null : kopfQuelle, zelle ? null : kopfTest, flaecheQuelle, flaecheTest]),
       h('div', { class: 'ide-konsole' }, [h('div', { class: 'pruefzeile' }, [knopf, urteil, punkte]), aus])]);
     if (zelle) {
       flaecheQuelle.hidden = true;
       wurzel.append(h('div', { class: 'ide-koerper' }, [mitte]));
     } else {
       wurzel.append(
-        h('div', { class: 'ide-leiste', role: 'tablist' }, [tabTest, tabQuelle, h('span', { class: 'platz' }), teilen]),
+        leiste,
         h('div', { class: 'ide-koerper' }, [mitte, h('nav', { class: 'ide-baum', 'aria-label': 'Dateien' }, [h('b', { text: 'Dateien' }), baum(namen.concat([EIGENE]), EIGENE, zeigen)])]));
+      leiste.append(tabTest, tabQuelle, platz, teilen);
       zeigen(quellName); aktiv = EIGENE; stand();
     }
     return [frageEl(q, 'py-text'), wurzel];
+  }
+
+  /* ---------- MegaCard-Aufgabe (C): main.c im Editor, die MEGACARD zum Ausprobieren, Prüfpunkte vergleichen ----------
+     Übersetzt und ausgeführt wird mit megasim-web (window.MEGASIM) im Browser, ohne Netz. */
+  function mcSchritte(q) {
+    return C.mcAblauf(q.mc.ablauf).schritte.map(function (s) {
+      var zeit = C.fmt(s.zeit) + ' s: ';
+      return zeit + (s.pruefen ? 'Prüfpunkt „' + s.pruefen + '“' : s.poti !== undefined ? 'Poti auf ' + s.poti : 'S' + s.taste + (s.gedrueckt ? ' drücken' : ' loslassen'));
+    });
+  }
+  function mcZelle(q, n) {
+    var a = S.answers[q.id], MS = window.MEGASIM, vorgabe = C.mcDateien(q.mc.dateien), namen = Object.keys(vorgabe), hilfe = q.mc.vervoll !== false;
+    var flaeche = h('div', { class: 'ide-flaeche test', id: 'a-' + q.id }), lesen = h('div', { class: 'ide-flaeche quelle', hidden: true }), offen = {};
+    var editor = window.SMU_EDITOR.erstellen(flaeche, {
+      sprache: 'c', text: typeof a === 'string' ? a : String(q.mc.start || ''), label: 'Dein Code (main.c) zu Frage ' + n,
+      aendern: function (t) { setAnswer(q, t); },
+      vorschlag: hilfe ? function (c, z, s) { return MS.vorschlag(c, z, s, vorgabe); } : null,
+      signatur: hilfe ? function (c, z, s) { return MS.signatur(c, z, s, vorgabe); } : null
+    });
+    var tabs = namen.length ? h('div', { class: 'ide-leiste', role: 'tablist' }, ['main.c'].concat(namen).map(function (name) {
+      return h('button', { type: 'button', class: 'ide-tab', role: 'tab', title: name, 'aria-selected': name === 'main.c' ? 'true' : 'false',
+        text: name.split('/').pop() + (name === 'main.c' ? ' ✎' : ' 🔒'), onclick: function () { zeigen(name); } });
+    })) : null;
+    function zeigen(name) {
+      flaeche.hidden = name !== 'main.c'; lesen.hidden = name === 'main.c';
+      if (name !== 'main.c' && !offen[name]) {
+        var box = h('div', { class: 'ide-datei', 'data-datei': name }); lesen.append(box);
+        offen[name] = window.SMU_EDITOR.erstellen(box, { sprache: 'c', text: vorgabe[name], nurLesen: true, label: name + ', nur lesen' });
+      }
+      Array.prototype.forEach.call(lesen.children, function (el) { el.hidden = el.getAttribute('data-datei') !== name; });
+      Array.prototype.forEach.call(tabs.children, function (b) { b.setAttribute('aria-selected', b.title === name ? 'true' : 'false'); });
+    }
+    var karte = window.SMU_MEGACARD.karte();
+    var meldung = h('pre', { class: 'py-aus mc-meldung', id: 'mc-meldung-' + q.id, text: MS.jspi ? 'Noch nicht gestartet.' : 'Ausprobieren geht nur in Chrome oder Edge (ab Version 137). Prüfpunkte vergleichen geht überall.' });
+    var ergebnis = h('div', { class: 'mc-ergebnis', id: 'mc-ergebnis-' + q.id, 'aria-live': 'polite' });
+    function uebersetzen() {
+      var u = MS.uebersetzen(C.mcProjekt(q, editor.text()));
+      editor.fehler(u.ok ? [] : u.meldungen.filter(function (m) { return m.datei === 'main.c'; }));
+      if (!u.ok) {
+        meldung.className = 'py-aus mc-meldung fehler'; meldung.textContent = 'Fehler beim Übersetzen:\n' + u.fehler;
+        var m = u.meldungen.filter(function (x) { return x.datei === 'main.c'; })[0];
+        if (m) { if (tabs) zeigen('main.c'); editor.gehe(m.zeile); }
+      }
+      return u;
+    }
+    var start = h('button', { class: 'btn klein voll', type: 'button', id: 'mc-start-' + q.id, text: '▶ Übersetzen und starten', disabled: !MS.jspi, onclick: function () {
+      karte.stopp(); stopp.disabled = true;
+      var u = uebersetzen();
+      logE('check', 'MegaCard-Programm ' + (u.ok ? 'gestartet' : 'mit Fehlern übersetzt'), qnr(start));
+      if (!u.ok) return;
+      meldung.className = 'py-aus mc-meldung'; meldung.textContent = 'Läuft. Taster 1–4 oder Pfeile, R für Reset, Poti mit Mausrad (zuerst auf die Karte klicken).';
+      stopp.disabled = false; beobachten(karte.starten(u.wasm)); karte.el.focus();
+    } });
+    function beobachten(fertig) {
+      if (fertig) fertig.then(function (e) {
+        if (e.gestoppt || !e) return;
+        stopp.disabled = true;
+        meldung.className = 'py-aus mc-meldung' + (e.fehler ? ' fehler' : ''); meldung.textContent = e.fehler || 'Das Programm ist beendet: main hat zurückgegeben.';
+      });
+    }
+    karte.onreset = beobachten;
+    var stopp = h('button', { class: 'btn klein', type: 'button', id: 'mc-stopp-' + q.id, text: '■ Stopp', disabled: true, onclick: function () { karte.stopp(); stopp.disabled = true; meldung.textContent = 'Gestoppt.'; } });
+    var pruefen = h('button', { class: 'btn klein', type: 'button', id: 'mc-pruefen-' + q.id, text: '✓ Prüfpunkte vergleichen', onclick: function () {
+      var u = uebersetzen();
+      if (!u.ok) { ergebnis.textContent = ''; return; }
+      var x = C.mcPruefen(q, editor.text(), MS), max = C.maxPoints(q);
+      if (!karte.laeuft()) { meldung.className = 'py-aus mc-meldung' + (x.absturz ? ' fehler' : ''); meldung.textContent = x.absturz || 'Übersetzt. Die Prüfpunkte laufen ohne Fenster in virtueller Zeit.'; }
+      ergebnis.textContent = '';
+      ergebnis.append(h('p', { class: 'pruef-ergebnis ' + (x.gleich === x.anzahl ? 'full' : x.gleich ? 'partial' : 'wrong'), role: 'status',
+        text: (q.mc.punkteZeigen !== false ? C.fmt(x.punkte) + ' von ' + C.fmt(max) + ' Punkten · ' : '') + x.gleich + ' von ' + x.anzahl + ' Prüfpunkten stimmen.' }));
+      x.punkteListe.forEach(function (p, i) {
+        var s = q.mc.soll[i], ist = p.ist ? C.mcBytes(p.ist) : null;
+        ergebnis.append(h('figure', { class: 'mc-punkt ' + (p.gleich ? 'full' : 'wrong') }, [
+          h('figcaption', { text: (p.gleich ? '✓ ' : '✗ ') + p.name + ' (' + C.fmt(s.zeit) + ' s)' + (p.gleich ? '' : p.abweichung && p.abweichung < 8192 ? ': ' + p.abweichung + ' Pixel anders' : '') + (p.leds === false ? ', LEDs anders' : '') }),
+          h('div', { class: 'mc-paar' }, [
+            q.mc.zeigen !== false ? h('div', {}, [h('span', { class: 'k', text: 'Soll' }), window.SMU_MEGACARD.bild(C.mcBytes(s.bild), 1, q.mc.leds ? s.portc : null)]) : null,
+            h('div', {}, [h('span', { class: 'k', text: 'Dein Programm' }), window.SMU_MEGACARD.bild(ist, 1, q.mc.leds && p.portc !== null ? p.portc : null)])])]));
+      });
+      logE('check', 'MegaCard-Prüfpunkte verglichen: ' + x.gleich + ' von ' + x.anzahl + ' stimmen' + (q.mc.punkteZeigen !== false ? ', ' + C.fmt(x.punkte) + ' von ' + C.fmt(max) + ' Punkten.' : '.'), qnr(pruefen));
+    } });
+    var soll = q.mc.zeigen !== false ? h('details', { class: 'mc-soll' }, [h('summary', { text: 'So soll es aussehen (' + q.mc.soll.length + ' Prüfpunkte)' }),
+      h('p', { class: 'hinweis', text: 'Ablauf: ' + mcSchritte(q).join(' · ') + '. Die Zeit ist virtuell: _delay_ms zählt genau, jeder Schleifendurchlauf 1 µs.' }),
+      h('div', { class: 'mc-paar' }, q.mc.soll.map(function (s) { return h('div', {}, [h('span', { class: 'k', text: s.name + ' (' + C.fmt(s.zeit) + ' s)' }), window.SMU_MEGACARD.bild(C.mcBytes(s.bild), 1, q.mc.leds ? s.portc : null)]); }))]) : null;
+    var wurzel = h('div', { class: 'ide mc' }, [tabs,
+      h('div', { class: 'mc-koerper' }, [h('div', { class: 'ide-flaechen' }, [lesen, flaeche]),
+        h('div', { class: 'mc-rechts' }, [karte.el, h('div', { class: 'pruefzeile' }, [start, stopp, pruefen]), meldung])]),
+      ergebnis]);
+    return [frageEl(q, 'py-text'), soll, wurzel];
+  }
+  /* MegaCard-Aufgaben bei der Abgabe bewerten: synchron, megasim-web braucht keine Wartezeit */
+  function mcAuswerten() {
+    if (!window.MEGASIM) return;
+    var neu = false;
+    Q.forEach(function (q) {
+      if (q.type !== 'megacard' || (S.pyPunkte && typeof S.pyPunkte[q.id] === 'number')) return;
+      S.pyPunkte = S.pyPunkte || {}; neu = true;
+      var a = S.answers[q.id];
+      try { S.pyPunkte[q.id] = C.isAnswered(q, a) ? C.mcPruefen(q, String(a), window.MEGASIM).punkte : 0; } catch (e) { delete S.pyPunkte[q.id]; }
+    });
+    if (neu) save();
   }
 
   function questionBody(q, n) {
     var a = S.answers[q.id], label = 'Antwort zu Frage ' + n;
     switch (q.type) {
       case 'python': return pyZelle(q, n);
+      case 'megacard': return mcZelle(q, n);
       case 'text':
         var list = (q.distractors || []).length ? C.choiceList(q.accepted, q.distractors) : null;
         return [frageEl(q),
@@ -650,7 +772,7 @@
     var bar = h('div', { class: 'zeitbalken' }, [balken]);
     var live = h('div', { 'aria-live': 'assertive', style: 'position:absolute;left:-9999px' });
     countEl = h('span', {});
-    document.body.classList.toggle('mit-python', Q.some(function (q) { return q.type === 'python'; })); /* die IDE braucht Breite */
+    document.body.classList.toggle('mit-python', Q.some(function (q) { return q.type === 'python' || q.type === 'megacard'; })); /* die IDE braucht Breite */
     if (hasDocs() && !U) U = unterlagen();
     var uKnopf = U ? h('button', { class: 'btn klein', type: 'button', id: 'knopf-unterlagen', text: 'Unterlagen', 'aria-expanded': 'false', 'aria-controls': 'unterlagen',
       title: 'Zeigt die erlaubten Unterlagen (z. B. Datenblatt, Schaltplan) neben dem Test.', onclick: function () {
@@ -658,7 +780,7 @@
       } }) : null;
     var leiste = h('div', { class: 'leiste' }, [
       h('div', { class: 'leiste-innen' }, [
-        h('div', { class: 'wer' }, [h('b', { text: fullName() }), countEl]),
+        h('div', { class: 'wer' }, [h('b', { text: fullName() }), countEl, zStatusEl()]),
         uhr, uKnopf,
         h('button', { class: 'btn klein', type: 'button', text: 'Abgeben', title: 'Beendet den Test. Du wirst vorher noch einmal gefragt.', onclick: askSubmit })
       ]), bar]);
@@ -772,7 +894,52 @@
     document.body.classList.remove('einzeln');
     if (U) U.schliessen(null);
     save();
-    abschluss(true);
+    if (Z.h) zPlanen(true);
+    nachAbgabe();
+  }
+  function nachAbgabe() { if (lcOffen()) viewBestaetigen(); else abschluss(true); }
+
+  /* ---------- Lehrer-Code: Die Lehrkraft bestätigt die Abgabe am Gerät, erst dann Ergebnis und PDF ----------
+     Aus dem Code wird ein Schlüssel abgeleitet, der nur kurz im Speicher liegt. Gespeichert wird nur die Signatur
+     über Name, Zeiten und Antworten. Wer das PDF später verändert, kann sie ohne den Code nicht neu berechnen. */
+  function lcOffen() { return !!(M.lc && !M.preview && !(S.lc && S.lc.mac)); }
+  function lcDaten(at) {
+    return { test: M.id, first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt, submittedAt: S.submittedAt, auto: !!S.auto,
+      answers: S.answers, revealed: S.revealed || {}, lc: { at: at } };
+  }
+  function viewBestaetigen() {
+    clear();
+    var input = h('input', { type: 'password', id: 'lehrer-code', 'aria-label': 'Lehrer-Code', placeholder: 'Lehrer-Code', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
+    var knopf = h('button', { class: 'btn voll', type: 'submit', id: 'code-bestaetigen', text: 'Abgabe bestätigen' });
+    var err = h('p', { class: 'fehler', role: 'alert', id: 'code-fehler' });
+    var form = h('form', { class: 'pin lehrer-code', onsubmit: function (e) {
+      e.preventDefault();
+      var code = input.value;
+      if (C.lcNorm(code).length < 8) { err.textContent = 'Der Lehrer-Code hat 8 Zeichen.'; input.select(); return; }
+      knopf.disabled = true; input.disabled = true; err.textContent = 'Wird geprüft …';
+      C.lcSchluessel(code, M.lc.salz, M.lc.runden).then(function (k) {
+        if (C.lcPruefwert(k) !== M.lc.pruef) {
+          if (M.logBlur && S.log.length < 400) S.log.push({ type: 'event', kind: 'lc', at: Date.now(), text: 'Falscher Lehrer-Code eingegeben', q: null });
+          save();
+          knopf.disabled = false; input.disabled = false; err.textContent = 'Dieser Code stimmt nicht.'; input.value = ''; input.focus();
+          return;
+        }
+        var at = Math.max(Date.now(), S.submittedAt);
+        S.lc = { at: at, mac: C.hmac(k, C.lcNachricht(lcDaten(at))) };
+        k = null; code = null; input.value = '';
+        save();
+        if (Z.h) zPlanen(true);
+        abschluss(true);
+      }, function (x) {
+        knopf.disabled = false; input.disabled = false; err.textContent = (x && x.message) || 'Der Code konnte nicht geprüft werden.';
+      });
+    } }, [input, knopf]);
+    app.append(h('main', { class: 'seite' }, [kopf(), h('div', { class: 'blatt', id: 'bestaetigen' }, [
+      h('h2', { text: 'Abgegeben' }),
+      h('p', { text: fullName() + (S.auto ? ', automatisch abgegeben um ' : ', abgegeben um ') + clock(S.submittedAt) + ' Uhr. Deine Antworten sind gespeichert und können nicht mehr geändert werden.' }),
+      h('p', { class: 'hinweis-stark', text: 'Ruf deine Lehrkraft. Sie bestätigt die Abgabe mit ihrem Code, erst dann siehst du dein Ergebnis und bekommst das PDF.' }),
+      form, err])]));
+    input.focus();
   }
 
   /* Python-Aufgaben, deren Tests in der Schüler-Datei stecken („Punkte zeigen“): Sie werden bei der Abgabe bewertet.
@@ -797,11 +964,10 @@
   function abschluss(pdf) {
     var weiter = function () {
       viewDone();
-      /* Das PDF wird sofort angeboten; der Knopf bleibt für den Fall, dass der Browser es blockiert.
-         Mit Abgabe-Code entsteht es erst, wenn die Lehrkraft den Code eingibt. */
-      if (M.abgabe) { var c = document.getElementById('abgabe-code'); if (c) c.focus(); }
-      else if (pdf) setTimeout(function () { pdfNow(); }, 300);
+      /* Das PDF wird sofort angeboten; der Knopf bleibt für den Fall, dass der Browser es blockiert. */
+      if (pdf) setTimeout(function () { pdfNow(); }, 300);
     };
+    mcAuswerten();
     var fehlt = pyFehlt();
     if (!fehlt.length) return weiter();
     clear();
@@ -871,9 +1037,9 @@
             mit ? h('span', { class: 'mark ' + x.status, 'aria-label': MARK_LABEL[x.status], text: MARK[x.status] }) : null,
             frageEl(q, '', 'min-width:0')]),
           mit && x.status === 'revealed' ? h('p', { class: 'hinweis', text: 'Aufgelöst, daher 0 Punkte.' }) : null,
-          q.type === 'table' ? resultTable(q, S.answers[q.id], x.status === 'revealed', !mit) : q.type === 'python' ? h('pre', { class: 'py-code', text: x.given || 'keine Antwort' })
+          q.type === 'table' ? resultTable(q, S.answers[q.id], x.status === 'revealed', !mit) : q.type === 'python' || q.type === 'megacard' ? h('pre', { class: 'py-code', text: x.given || 'keine Antwort' })
             : h('div', { class: 'antwort' }, [h('span', { class: 'k', text: 'Deine Antwort' }), h('span', { text: x.given || 'keine Antwort' })]),
-          mit && (M.showSolutions || x.status === 'revealed') && x.status !== 'full' && q.type !== 'table' && q.type !== 'python' ? h('div', { class: 'antwort richtig' }, [h('span', { class: 'k', text: 'Richtig wäre' }), h('span', { text: x.solution })]) : null
+          mit && (M.showSolutions || x.status === 'revealed') && x.status !== 'full' && q.type !== 'table' && q.type !== 'python' && q.type !== 'megacard' ? h('div', { class: 'antwort richtig' }, [h('span', { class: 'k', text: 'Richtig wäre' }), h('span', { text: x.solution })]) : null
         ])]);
     });
     msg.id = 'pdf-meldung';
@@ -887,49 +1053,16 @@
             : [C.fmt(r.earned), h('span', { class: 'von', text: ' von ' + C.fmt(r.offen ? r.sofort : r.max) })]),
           h('div', { class: 'ergebnis-info' }, side)]),
         h('div', { class: 'ergebnis-aktion' }, [
-          M.abgabe && !LETZTES ? abgabeForm(msg) : h('button', { class: 'btn voll', type: 'button', id: 'pdf-holen', title: 'Speichert deine Auswertung als PDF im gewählten Speicherordner, sonst im Download-Ordner.', text: stufe() === 'quittung' ? 'Abgabebestätigung als PDF speichern' : 'PDF mit Auswertung speichern', onclick: function () { pdfNow(); } }),
+          h('button', { class: 'btn voll', type: 'button', id: 'pdf-holen', title: 'Speichert deine Auswertung als PDF im gewählten Speicherordner, sonst im Download-Ordner.', text: stufe() === 'quittung' ? 'Abgabebestätigung als PDF speichern' : 'PDF mit Auswertung speichern', onclick: function () { pdfNow(); } }),
           folderRow(), msg])]),
       M.scoreOnly || stufe() === 'quittung' ? null : h('div', { class: 'blatt' }, rows), protocolBox(), foot]));
-  }
-
-  /* Abgabe-Code: Die Lehrkraft tippt ihn am Platz ein. Aus ihm entsteht der Schlüssel, der das PDF signiert.
-     Danach wird der Schlüssel verworfen; ein weiteres PDF nach dem Neuladen braucht den Code noch einmal. */
-  function abgabeForm(msg) {
-    var input = h('input', { type: 'password', id: 'abgabe-code', 'aria-label': 'Abgabe-Code', placeholder: 'Abgabe-Code', autocomplete: 'off', spellcheck: 'false' });
-    var knopf = h('button', { class: 'btn voll', type: 'submit', id: 'abgabe-ok', text: 'Abgabe bestätigen' });
-    var err = h('span', { class: 'fehler', role: 'alert', id: 'abgabe-fehler' });
-    return h('form', { class: 'abgabe-form', onsubmit: function (e) {
-      e.preventDefault();
-      if (knopf.disabled || !input.value.trim()) return;
-      knopf.disabled = true; knopf.textContent = 'Wird bestätigt …'; err.textContent = '';
-      C.abgabeSchluessel(input.value, M.abgabe.salt, M.abgabe.runden).then(function (k) {
-        if (C.abgabePruefwert(k) !== M.abgabe.pruef) { k = ''; throw new Error('falsch'); }
-        input.value = '';
-        var p; try { p = makePdf(k); } catch (x) { p = Promise.reject(x); }
-        k = '';
-        return p;
-      }).then(function (folder) {
-        S.bestaetigt = S.bestaetigt || Date.now(); save();
-        viewDone();
-        var m = document.getElementById('pdf-meldung');
-        if (m) m.textContent = 'Abgabe bestätigt. ' + (folder ? 'Das PDF liegt im Ordner „' + folder + '“.' : 'Das PDF liegt in deinem Download-Ordner.');
-      }, function (x) {
-        knopf.disabled = false; knopf.textContent = 'Abgabe bestätigen';
-        err.textContent = x && x.message === 'falsch' ? 'Dieser Code stimmt nicht.' : 'Das PDF konnte nicht erstellt werden. Sag deiner Lehrkraft Bescheid und zeig ihr diese Seite.';
-        input.select();
-      });
-    } }, [
-      h('p', { class: 'hinweis', text: S.bestaetigt ? 'Deine Abgabe wurde schon bestätigt. Für ein weiteres PDF gibt die Lehrkraft den Abgabe-Code noch einmal ein.'
-        : 'Deine Abgabe ist gespeichert. Ruf deine Lehrkraft: Sie bestätigt sie mit dem Abgabe-Code, dann wird dein PDF gespeichert.' }),
-      h('div', { class: 'zeile' }, [input, knopf]), err]);
   }
 
   /* PDF erstellen und Ergebnis melden */
   function pdfNow() {
     var msg = document.getElementById('pdf-meldung');
     var p;
-    if (M.abgabe && !LETZTES) { var c = document.getElementById('abgabe-code'); if (c) c.focus(); return Promise.resolve(); }
-    try { p = M.abgabe ? saveBlob(LETZTES.blob, LETZTES.name) : makePdf(); } catch (e) { p = Promise.reject(e); }
+    try { p = makePdf(); } catch (e) { p = Promise.reject(e); }
     return p.then(function (folder) {
       if (msg) msg.textContent = folder ? 'Das PDF liegt im Ordner „' + folder + '“.' : 'Das PDF liegt in deinem Download-Ordner.';
     }, function () {
@@ -998,6 +1131,136 @@
       } })]);
   }
 
+  /* ---------- Sicherungsdatei: nach jeder Antwort ein signierter Zwischenstand auf der Festplatte ----------
+     localStorage überlebt keinen Gast- oder Inkognito-Modus und kein Löschen der Browserdaten. Die Datei schon.
+     Der Schüler legt sie vor dem Start an (Speichern-Dialog, Vorschlag: Download-Ordner). Nach einem Absturz
+     öffnet er sie auf der Startseite wieder, die Zeit läuft wie beim Neuladen weiter. */
+  function zPflicht() { return !!(M.zwischen && !M.preview && window.showSaveFilePicker); }
+  function sauber(s) { return String(s).replace(/[äÄöÖüÜß]/g, function (c) { return { ä: 'ae', Ä: 'Ae', ö: 'oe', Ö: 'Oe', ü: 'ue', Ü: 'Ue', ß: 'ss' }[c]; }).normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, ''); }
+  var Z_TYP = [{ description: 'SMÜ-Sicherung', accept: { 'application/json': ['.json'] } }];
+  function zName(f, l) { return 'Sicherung_' + sauber(M.title).slice(0, 60) + '_' + sauber(l).slice(0, 50) + '_' + sauber(f).slice(0, 50) + '.json'; }
+  function zAnlegen(f, l) { return window.showSaveFilePicker({ id: 'smue-sicherung', startIn: 'downloads', suggestedName: zName(f, l), types: Z_TYP }); }
+  function zFp() { return Z.fp || (Z.fp = selfPrint()); }   /* einmal rechnen: die Datei kann viele MB groß sein */
+  function zInhalt() {
+    var st = JSON.parse(JSON.stringify(S)); delete st.code;   /* der Startcode bleibt aus der Datei */
+    var data = C.b64Text(JSON.stringify({ v: 1, test: M.id, fp: zFp(), savedAt: Date.now(), state: st }));
+    return JSON.stringify({ smue: 'Sicherung', hinweis: 'Nicht verändern. Diese Datei rettet deine Antworten, falls der Computer abstürzt.', test: M.title, data: data, sig: C.hmac(SECRET, data) });
+  }
+  /* Liefert die Daten der Sicherung oder einen Fehlertext */
+  function zLesen(text, secret) {
+    var j, P;
+    try { j = JSON.parse(text); } catch (e) { j = null; }
+    if (!j || j.smue !== 'Sicherung' || typeof j.data !== 'string') return 'Das ist keine Sicherungsdatei dieses Programms.';
+    if (C.hmac(secret, j.data) !== j.sig) return 'Diese Sicherungsdatei wurde verändert oder gehört zu einem anderen Test.';
+    try { P = JSON.parse(C.textB64(j.data)); } catch (e) { return 'Die Sicherungsdatei ist beschädigt.'; }
+    if (P.test !== M.id || !P.state || !P.state.phase) return 'Diese Sicherung gehört zu einem anderen Test.';
+    if (P.fp !== zFp()) return 'Die Test-Datei wurde seit der Sicherung verändert.';
+    return P;
+  }
+  /* Schreiben: höchstens ein Vorgang gleichzeitig; der Browser tauscht die Datei erst beim Schließen aus,
+     ein Absturz mitten im Schreiben lässt also den letzten Stand stehen. */
+  function zSchreiben() {
+    if (!Z.h || !S) return Promise.resolve();
+    if (Z.busy) { Z.dirty = true; return Promise.resolve(); }
+    var text;
+    try { text = zInhalt(); } catch (e) { return Promise.resolve(); }
+    Z.busy = true; Z.dirty = false;
+    /* Nach dem Öffnen einer Sicherung fragt der Browser einmal „Änderungen speichern?“; bis dahin wartet createWritable */
+    var frage = setTimeout(function () { Z.wartet = true; zAnzeige(); }, 1500);
+    return Z.h.createWritable().then(function (w) { clearTimeout(frage); Z.wartet = false; return w.write(text).then(function () { return w.close(); }); }).then(function () {
+      Z.ok = Date.now(); Z.fehler = ''; zAnzeige();
+    }, function (e) {
+      clearTimeout(frage); Z.wartet = false;
+      var neu = !Z.fehler; Z.fehler = (e && e.name) || 'Fehler'; zAnzeige();
+      Z.busy = false;
+      if (neu) logE('zw', 'Sicherung unterbrochen (' + Z.fehler + ')');
+    }).then(function () { Z.busy = false; if (Z.dirty) zPlanen(); });
+  }
+  /* Nach einer Änderung kurz warten (Tippen), aber nie länger als 4 s ohne Sicherung */
+  function zPlanen(sofort) {
+    if (!Z.h) return;
+    clearTimeout(Z.timer);
+    var jetzt = Date.now();
+    if (sofort) { Z.timer = 0; Z.first = 0; zSchreiben(); return; }
+    if (!Z.first) Z.first = jetzt;
+    Z.timer = setTimeout(function () { Z.timer = 0; Z.first = 0; zSchreiben(); }, Math.max(0, Math.min(1000, Z.first + 4000 - jetzt)));
+  }
+  /* Handle im Browser merken, damit es nach dem Neuladen weitergeht (im Inkognito-Fenster bis es geschlossen wird) */
+  function zMerken(fh) {
+    if (!window.indexedDB || M.preview) return;
+    idb('readwrite', function (s) { if (fh) s.put(fh, 'zw:' + M.id); else s.delete('zw:' + M.id); }).catch(function () {});
+  }
+  function zGemerkt() { return window.indexedDB ? idb('readonly', function (s) { return s.get('zw:' + M.id); }).catch(function () { return null; }) : Promise.resolve(null); }
+  /* Statuszeile im Test */
+  function zStatusEl() {
+    Z.el = zPflicht() || Z.h ? h('span', { class: 'sicherung', id: 'sicherung-status', role: 'status' }) : null;
+    zAnzeige();
+    return Z.el;
+  }
+  function zAnzeige() {
+    var el = Z.el;
+    if (!el) return;
+    el.textContent = ''; el.classList.toggle('fehler', !Z.h || !!Z.fehler);
+    if (Z.h && !Z.fehler && Z.wartet) { el.textContent = 'Bestätige oben im Browser „Änderungen speichern“, sonst wird nicht gesichert.'; el.classList.add('fehler'); return; }
+    if (Z.h && !Z.fehler) { el.textContent = Z.ok ? 'Gesichert ' + clock(Z.ok) : 'Sicherung …'; el.title = 'Sicherungsdatei: ' + Z.h.name; return; }
+    el.title = '';
+    el.append(Z.h ? 'Sicherung unterbrochen ' : 'Nicht gesichert ', h('button', { class: 'btn klein', type: 'button', id: 'sicherung-verbinden', text: Z.h ? 'Wieder verbinden' : 'Sicherungsdatei anlegen', onclick: zVerbinden }));
+  }
+  function zVerbinden() {
+    var neu = function () { return zAnlegen(S.first, S.last).then(function (fh) { Z.h = fh; zMerken(fh); }); };
+    var p = Z.h ? Z.h.requestPermission({ mode: 'readwrite' }).then(function (r) { if (r !== 'granted') return neu(); }, neu) : neu();
+    p.then(function () { Z.fehler = ''; logE('zw', 'Sicherungsdatei verbunden: ' + Z.h.name); zPlanen(true); }, function () { zAnzeige(); });
+  }
+  /* Startseite: Datei anlegen oder nach einem Absturz die Sicherung öffnen */
+  function zStartZeile(first, last, code, err) {
+    if (!M.zwischen || M.preview) return null;
+    if (!window.showSaveFilePicker) {
+      Z.ohne = 'Der Browser kann keine Sicherungsdatei schreiben';
+      return h('p', { class: 'hinweis', text: 'Dieser Browser kann keine Sicherungsdatei anlegen. Deine Antworten bleiben nur im Browser gespeichert.' });
+    }
+    var label = h('span', { class: 'hinweis', id: 'sicherung-start', text: Z.h ? 'Sicherungsdatei: ' + Z.h.name : 'Noch keine Sicherungsdatei' });
+    var fehler = function (t) { err.textContent = t; err.hidden = false; };
+    return h('div', { class: 'ordnerzeile' }, [label,
+      h('button', { class: 'btn klein', type: 'button', id: 'sicherung-anlegen', text: 'Sicherungsdatei anlegen',
+        title: 'Speichert deine Antworten laufend in einer Datei, normalerweise im Download-Ordner. So geht nach einem Absturz nichts verloren.', onclick: function () {
+          err.hidden = true;
+          var f = first.value.trim(), l = last.value.trim();
+          if (!f || !l) { fehler('Trag zuerst deinen Vor- und Nachnamen ein.'); (f ? last : first).focus(); return; }
+          zAnlegen(f, l).then(function (fh) { Z.h = fh; Z.ohne = ''; label.textContent = 'Sicherungsdatei: ' + fh.name; }, function (e) {
+            if (e && e.name === 'AbortError') return;
+            Z.ohne = 'Sicherungsdatei ließ sich nicht anlegen (' + ((e && e.name) || 'Fehler') + ')';
+            fehler('Die Sicherungsdatei ließ sich nicht anlegen. Du kannst trotzdem starten, deine Antworten bleiben dann nur im Browser.');
+          });
+        } }),
+      window.showOpenFilePicker ? h('button', { class: 'btn klein still', type: 'button', id: 'sicherung-oeffnen', text: 'Nach einem Absturz: Sicherung öffnen',
+        title: 'Öffnet deine Sicherungsdatei und macht dort weiter, wo du warst. Die Zeit ist inzwischen weitergelaufen.', onclick: function () {
+          err.hidden = true;
+          var c = code ? code.value : '', data = C.unseal(SEALED, M.id, c), fh;
+          if (!data) { fehler('Trag zuerst den Startcode ein, dann öffne die Sicherung.'); if (code) code.focus(); return; }
+          window.showOpenFilePicker({ id: 'smue-sicherung', startIn: 'downloads', mode: 'readwrite', types: Z_TYP })
+            .then(function (hs) { fh = hs[0]; return fh.getFile(); })
+            .then(function (datei) { return datei.text(); })
+            .then(function (t) {
+              var P = zLesen(t, data.secret || '');
+              if (typeof P === 'string') { fehler(P); return; }
+              P.state.code = c;
+              Z.h = fh; Z.ohne = ''; zMerken(fh);
+              fortsetzen(P.state, data, 'Aus der Sicherungsdatei wiederhergestellt, Stand ' + clock(P.savedAt));
+              zPlanen(true);
+            }, function (e) { if (!(e && e.name === 'AbortError')) fehler('Die Sicherung ließ sich nicht öffnen (' + ((e && e.name) || 'Fehler') + ').'); });
+        } }) : null]);
+  }
+  /* Kein Browser verrät, ob er privat läuft. Sicher erkennbar ist nur das Gegenteil:
+     Liegen Daten eines früheren Starts im Browser, ist es kein frisches privates Fenster. */
+  function profilHinweis() {
+    if (M.preview) return;
+    try {
+      var alt = Number(localStorage.getItem('smue-profil')) || 0;
+      localStorage.setItem('smue-profil', String(Date.now()));
+      if (alt) logE('profil', 'Im Browser lagen Daten eines früheren Starts (' + dt(alt) + '), also kein frisches privates Fenster');
+    } catch (e) { /* ohne Speicher kein Hinweis */ }
+  }
+
   /* Tabelle mit Antworten; falsche Zellen rot, mit Lösung, wenn Lösungen gezeigt werden */
   function tableCellsFor(q, a) {
     var ans = Array.isArray(a) ? a : [], k = 0;
@@ -1059,8 +1322,7 @@
   }
 
   /* ---------- PDF ---------- */
-  function makePdf(schluessel) {
-    var key = M.abgabe ? schluessel : SECRET;
+  function makePdf() {
     var r = results();
     var J = window.jspdf.jsPDF, doc = new J({ unit: 'mm', format: 'a4' });
     doc.addFileToVFS('r.ttf', window.__SMU_FONTS.r); doc.addFont('r.ttf', 'S', 'normal');
@@ -1084,6 +1346,7 @@
     var mins = Math.max(0, (S.submittedAt - S.startedAt) / 1000);
     var facts = [['Name', fullName()], ['Klasse', S.cls || '–'], ['Beginn', dt(S.startedAt) + ' Uhr'], ['Abgabe', dt(S.submittedAt) + ' Uhr'], ['Bearbeitungszeit', mmss(mins) + ' min (von ' + M.minutes + ' min)']];
     if (M.teacher) facts.push(['Lehrkraft', M.teacher]);
+    if (S.lc && S.lc.mac) facts.push(['Bestätigt', 'mit Lehrer-Code am ' + dt(S.lc.at) + ' Uhr']);
     if (S.browser) facts.push(['Browser', S.browser]);
     var plog = protocol();
     if (M.checks) facts.push(['Prüfknopf benutzt', Object.keys(S.checks || {}).reduce(function (n, k) { return n + S.checks[k]; }, 0) + ' Mal']);
@@ -1166,7 +1429,7 @@
       if (mit && x.status === 'revealed') { font('bold', 9, GREY); doc.text('Aufgelöst, daher 0 Punkte', L + 14, y); y += 5; }
       font('bold', 9, GREY); doc.text('Deine Antwort', L + 14, y); y += 4;
       font('normal', 10); lines(x.given || 'keine Antwort', W - 14, L + 14, 10);
-      if (mit && (M.showSolutions || x.status === 'revealed') && x.status !== 'full' && x.q.type !== 'python') {
+      if (mit && (M.showSolutions || x.status === 'revealed') && x.status !== 'full' && x.q.type !== 'python' && x.q.type !== 'megacard') {
         y += 0.5;
         font('bold', 9, GREEN); doc.text('Richtig wäre', L + 14, y); y += 4;
         font('normal', 10, GREEN); lines(x.solution, W - 14, L + 14, 10);
@@ -1218,13 +1481,13 @@
       doc.text('Seite ' + p + ' von ' + n, R, 289, { align: 'right' });
     }
     doc.setProperties({ title: M.title + ' – ' + fullName(), subject: 'Auswertung', author: M.teacher || '' });
-    var clean = function (s) { return String(s).replace(/[äÄöÖüÜß]/g, function (c) { return { ä: 'ae', Ä: 'Ae', ö: 'oe', Ö: 'Oe', ü: 'ue', Ü: 'Ue', ß: 'ss' }[c]; }).normalize('NFKD').replace(/[̀-ͯ]/g, '').replace(/[^\w-]+/g, '_').replace(/^_+|_+$/g, ''); };
+    var clean = sauber;
     var name = 'Auswertung_' + clean(M.title).slice(0, 60) + '_' + clean(S.last).slice(0, 50) + '_' + clean(S.first).slice(0, 50) + '.pdf';
-    if (!key) { doc.save(name); return Promise.resolve(null); }
+    if (!SECRET) { doc.save(name); return Promise.resolve(null); }
     /* Prüfdaten: alle Rohdaten und zwei Signaturen. Sie liegen in einem eigenen PDF-Objekt und bleiben beim Lesen unsichtbar. */
     var pruef = C.b64Text(JSON.stringify({ v: 1, test: M.id, fp: selfPrint(), first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt,
-      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, bestaetigt: M.abgabe ? Date.now() : undefined, shown: { earned: r.earned, max: r.max, pct: r.pct } }));
-    var block = C.pruefBlock(pruef, C.hmac(key, pruef));
+      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct }, lc: S.lc || undefined }));
+    var block = C.pruefBlock(pruef, C.hmac(SECRET, pruef));
     doc.internal.events.subscribe('postPutResources', function () {
       doc.internal.newObject();
       doc.internal.out('<</Length ' + block.length + '>>');
@@ -1233,15 +1496,16 @@
       doc.internal.out('endstream');
       doc.internal.out('endobj');
     });
-    var bytes = C.siegeln(new Uint8Array(doc.output('arraybuffer')), key);
-    var blob = new Blob([bytes], { type: 'application/pdf' });
-    if (M.abgabe) LETZTES = { blob: blob, name: name };
-    return saveBlob(blob, name);
+    var bytes = C.siegeln(new Uint8Array(doc.output('arraybuffer')), SECRET);
+    return saveBlob(new Blob([bytes], { type: 'application/pdf' }), name);
   }
 
   /* ---------- Fensterwechsel ---------- */
-  function noteLeave() {
+  /* imRahmen: Der Fokus war in einer HTML-Unterlage und ist von dort in ein anderes Programm gegangen */
+  function noteLeave(imRahmen) {
     if (!logging() || leaving || openLeave || Date.now() < ignoreBlurUntil) return;
+    /* Ein Klick in eine HTML-Unterlage nimmt dem Test den Fokus, verlässt das Testfenster aber nicht */
+    if (imRahmen !== true && document.activeElement && document.activeElement.classList && document.activeElement.classList.contains('u-html-frame')) return;
     var entry = { type: 'switch', at: Date.now(), q: currentQ }, via = vermutlich();
     if (via) entry.via = via;
     S.blurs = (S.blurs || 0) + 1; S.log.push(entry); openLeave = entry; save();
@@ -1331,6 +1595,7 @@
       if (t === 'mouseup') logE('nav', 'Maustaste ' + (e.button === 3 ? 'Zurück' : 'Vor') + ' – gesperrt', qnr(e.target));
     }, true);
   });
+  /* Geht der Fokus in eine HTML-Unterlage, ist der Rahmen beim blur schon activeElement: noteLeave lässt das aus */
   window.addEventListener('blur', noteLeave);
   window.addEventListener('focus', noteBack);
   document.addEventListener('visibilitychange', function () { if (document.hidden) noteLeave(); else if (document.hasFocus()) noteBack(); });
@@ -1455,10 +1720,45 @@
      Kein eigenes Fenster und kein Rahmen: Fokus, Vollbild, Sperren und Protokoll bleiben wie im Test.
      Es gibt keine Textebene (nichts zum Kopieren) und keine Links. */
   var DOCS = Array.prototype.map.call(document.querySelectorAll('script.smu-doc'), function (s) {
-    return { name: s.getAttribute('data-name') || 'Unterlage', el: s, pdf: null, page: 1, scale: 0, text: [], q: '', hits: [], hit: -1 };
+    return { name: s.getAttribute('data-name') || 'Unterlage', art: s.getAttribute('data-art') === 'html' ? 'html' : 'pdf', el: s, pdf: null, page: 1, scale: 0, text: [], q: '', hits: [], hit: -1 };
   });
   var U = null;
-  function hasDocs() { return DOCS.length > 0 && !!window.pdfjsLib; }
+  function hasDocs() { return DOCS.length > 0 && (!!window.pdfjsLib || DOCS.every(function (d) { return d.art === 'html'; })); }
+
+  /* HTML-Unterlagen (z. B. die megalib-Doku): in einem Rahmen mit sandbox="allow-scripts", aber ohne allow-same-origin.
+     Die Seite läuft (Reiter, Suche), kommt aber nicht an Test, Antworten oder Speicher heran und kann nicht weg navigieren.
+     Ein kleines Skript in der Seite meldet Kopieren und Fokuswechsel an den Test: Kopierter Text darf in den eigenen Code. */
+  var HTML_MELDER = '<script>(function () {' +
+    'function m(x) { try { parent.postMessage(x, "*"); } catch (e) {} }' +
+    'document.addEventListener("copy", function () { m({ smuKopie: String(getSelection()) }); });' +
+    'document.addEventListener("contextmenu", function (e) { e.preventDefault(); });' +
+    'document.addEventListener("dragstart", function (e) { e.preventDefault(); });' +
+    'window.addEventListener("blur", function () { m({ smuRahmen: "weg" }); });' +
+    'window.addEventListener("focus", function () { m({ smuRahmen: "da" }); });' +
+    '})();</' + 'script>';
+  function htmlRahmen(d) {
+    if (!d.frame) {
+      var b = atob(d.el.textContent.replace(/\s+/g, '')), u = new Uint8Array(b.length);
+      for (var i = 0; i < b.length; i++) u[i] = b.charCodeAt(i);
+      var text = new TextDecoder().decode(u);
+      text = /<\/body>/i.test(text) ? text.replace(/<\/body>(?![\s\S]*<\/body>)/i, HTML_MELDER + '</body>') : text + HTML_MELDER;
+      d.frame = h('iframe', { class: 'u-html-frame', title: d.name, sandbox: 'allow-scripts', referrerpolicy: 'no-referrer' });
+      d.frame.srcdoc = text;
+    }
+    return d.frame;
+  }
+  function htmlDoc(quelle) { return DOCS.filter(function (d) { return d.frame && d.frame.contentWindow === quelle; })[0]; }
+  window.addEventListener('message', function (e) {
+    var d = htmlDoc(e.source), x = e.data;
+    if (!d || !x || typeof x !== 'object' || !S || S.phase !== 'test') return;
+    if (typeof x.smuKopie === 'string' && x.smuKopie) {
+      ideAblage = ideText(x.smuKopie);   /* darf danach in den eigenen Code eingefügt werden */
+      logE('copy', 'Aus der Unterlage „' + d.name + '“ kopiert: „' + cut(x.smuKopie) + '“');
+    } else if (x.smuRahmen === 'weg') {
+      /* Der Fokus verlässt die Unterlage: zurück in den Test ist kein Fensterwechsel, in ein anderes Programm schon */
+      setTimeout(function () { if (!document.hasFocus()) noteLeave(true); }, 80);
+    } else if (x.smuRahmen === 'da') noteBack();
+  });
   function pdfLib() {
     var L = window.pdfjsLib;
     if (!L.GlobalWorkerOptions.workerSrc) {
@@ -1491,23 +1791,25 @@
     } });
     var info = h('span', { class: 'hinweis u-info', 'aria-live': 'polite' });
     var flaeche = h('div', { class: 'u-flaeche', tabindex: '0', 'aria-label': 'Dokument' });
+    var htmlFlaeche = h('div', { class: 'u-html', hidden: true });
     var kopfU = h('div', { class: 'u-kopf' }, [tabs,
-      h('div', { class: 'u-gruppe' }, [
+      h('div', { class: 'u-gruppe u-nur-pdf' }, [
         h('button', { class: 'btn klein', type: 'button', title: 'Vorige Seite', 'aria-label': 'Vorige Seite', text: '◀', onclick: function () { goto(cur.page - 1); } }),
         seite, von,
         h('button', { class: 'btn klein', type: 'button', title: 'Nächste Seite', 'aria-label': 'Nächste Seite', text: '▶', onclick: function () { goto(cur.page + 1); } })]),
-      h('div', { class: 'u-gruppe' }, [
+      h('div', { class: 'u-gruppe u-nur-pdf' }, [
         h('button', { class: 'btn klein', type: 'button', title: 'Verkleinern', 'aria-label': 'Verkleinern', text: '−', onclick: function () { zoom(cur.scale / 1.2); } }),
         h('button', { class: 'btn klein', type: 'button', title: 'Vergrößern', 'aria-label': 'Vergrößern', text: '+', onclick: function () { zoom(cur.scale * 1.2); } }),
         h('button', { class: 'btn klein', type: 'button', title: 'Auf Fensterbreite', text: 'Breite', onclick: function () { zoom(0); } })]),
       inhalt,
-      h('div', { class: 'u-gruppe' }, [such,
+      h('div', { class: 'u-gruppe u-nur-pdf' }, [such,
         h('button', { class: 'btn klein', type: 'button', title: 'Voriger Treffer', 'aria-label': 'Voriger Treffer', text: '↑', onclick: function () { suchen(such.value, -1); } }),
         h('button', { class: 'btn klein', type: 'button', title: 'Nächster Treffer', 'aria-label': 'Nächster Treffer', text: '↓', onclick: function () { suchen(such.value, 1); } }),
         info])]);
     var teiler = h('div', { class: 'u-teiler', role: 'separator', 'aria-orientation': 'vertical', 'aria-label': 'Breite der Unterlagen', tabindex: '0',
       title: 'Ziehen, um die Unterlagen breiter oder schmäler zu machen' });
-    var panel = h('div', { class: 'unterlagen', id: 'unterlagen', role: 'region', 'aria-label': 'Unterlagen', hidden: true }, [teiler, kopfU, flaeche]);
+    var panel = h('div', { class: 'unterlagen', id: 'unterlagen', role: 'region', 'aria-label': 'Unterlagen', hidden: true }, [teiler, kopfU, flaeche, htmlFlaeche]);
+    inhalt.classList.add('u-nur-pdf');
 
     /* Trennleiste zwischen Test und Unterlagen: Breite als Anteil des Fensters, pro Gerät gemerkt */
     var ANTEIL = 'smue:unterlagen-breite';
@@ -1550,9 +1852,21 @@
     function fit(vp1) { return Math.max(0.3, (flaeche.clientWidth - 44) / vp1.width); }
     function show(d) {
       if (cur === d) return ready;
-      if (cur) cur.page = curPage();
+      if (cur && cur.art === 'pdf') cur.page = curPage();
       cur = d; token++;
       DOCS.forEach(function (x) { x.tab.setAttribute('aria-selected', x === d ? 'true' : 'false'); });
+      var istHtml = d.art === 'html';
+      Array.prototype.forEach.call(kopfU.querySelectorAll('.u-nur-pdf'), function (el) { el.hidden = istHtml; });
+      flaeche.hidden = istHtml; htmlFlaeche.hidden = !istHtml;
+      if (istHtml) {
+        /* Der Rahmen bleibt im Dokument: Beim Umhängen würde die Seite neu laden und ihren Stand verlieren */
+        var f = htmlRahmen(d);
+        if (!f.parentNode) htmlFlaeche.append(f);
+        Array.prototype.forEach.call(htmlFlaeche.children, function (c) { c.hidden = c !== f; });
+        info.textContent = '';
+        ready = Promise.resolve();
+        return ready;
+      }
       flaeche.textContent = ''; pages = []; inhalt.textContent = ''; info.textContent = 'Lädt …';
       such.value = d.q;
       var my = token;
@@ -1796,7 +2110,7 @@
       show(cur || DOCS[0]);
     }
     function schliessen(knopf) {
-      if (cur) cur.page = curPage();
+      if (cur && cur.art === 'pdf') cur.page = curPage();
       panel.hidden = true;
       document.body.classList.remove('u-offen');
       if (knopf) { knopf.textContent = 'Unterlagen'; knopf.setAttribute('aria-expanded', 'false'); }
@@ -1805,22 +2119,32 @@
   }
 
   /* ---------- Start: laufenden oder fertigen Test wiederherstellen ---------- */
+  /* Gespeicherten Stand fortsetzen: nach dem Neuladen (localStorage) oder aus der Sicherungsdatei (grund gesetzt) */
+  function fortsetzen(saved, data, grund) {
+    S = saved; Q = data.questions; SECRET = data.secret || ''; S.log = S.log || []; S.checks = S.checks || {}; S.checked = S.checked || {}; S.revealed = S.revealed || {};
+    if (S.phase === 'test') {
+      S.log.forEach(function (e) { if (e.type === 'switch' && !e.back) e.back = Date.now(); });
+      var weg = S.closedAt ? Date.now() - S.closedAt : 0;
+      delete S.closedAt;
+      logE('reload', grund || (weg > 3000 ? 'Fenster geschlossen oder Seite verlassen, nach ' + mmss(weg / 1000) + ' min wieder geöffnet'
+        : 'Seite neu geladen'));
+    }
+    save();
+    if (S.phase === 'done') { if (lcOffen()) viewBestaetigen(); else abschluss(pyFehlt().length > 0); } /* Neu geladen, während Python noch rechnete: danach das PDF anbieten */
+    else if (Date.now() >= S.endsAt) { submit(true); }
+    else viewTest();
+  }
+
   (function boot() {
     var saved = load();
     if (saved && saved.phase) {
       var data = C.unseal(SEALED, M.id, saved.code);
       if (data) {
-        S = saved; Q = data.questions; SECRET = data.secret || ''; S.log = S.log || []; S.checks = S.checks || {}; S.checked = S.checked || {}; S.revealed = S.revealed || {};
-        if (S.phase === 'test') {
-          S.log.forEach(function (e) { if (e.type === 'switch' && !e.back) e.back = Date.now(); });
-          var weg = S.closedAt ? Date.now() - S.closedAt : 0;
-          delete S.closedAt;
-          logE('reload', weg > 3000 ? 'Fenster geschlossen oder Seite verlassen, nach ' + mmss(weg / 1000) + ' min wieder geöffnet'
-            : 'Seite neu geladen');
-        }
-        if (S.phase === 'done') abschluss(pyFehlt().length > 0); /* Neu geladen, während Python noch rechnete: danach das PDF anbieten */
-        else if (Date.now() >= S.endsAt) { submit(true); }
-        else viewTest();
+        fortsetzen(saved, data);
+        /* Sicherungsdatei wieder anhängen. Fehlt die Schreiberlaubnis, bietet die Statuszeile das Verbinden an. */
+        if (zPflicht()) zGemerkt().then(function (fh) {
+          if (fh && !Z.h) { Z.h = fh; zPlanen(true); } else zAnzeige();
+        });
         return;
       }
     }
