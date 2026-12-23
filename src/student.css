@@ -235,5 +235,5 @@ body.u-zieht, body.u-zieht * { cursor: col-resize !important; user-select: none;
 
 /* Lehrer-Code nach der Abgabe */
 .hinweis-stark { font-weight: 600; }
-.pin.lehrer-code { margin-top: 12px; }
+.pin.lehrer-code, .zeile.stick { margin-top: 12px; }
 .pin.lehrer-code input { width: 200px; font-size: 18px; letter-spacing: 2px; }

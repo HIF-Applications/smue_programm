@@ -124,10 +124,10 @@ module.exports = async function () {
   });
   await fall('ÄK-L15', 'Entwurf mit „Abgabe-Code“ aus 1.3.0 hat den Lehrer-Code eingeschaltet', 'true', async () => {
     const d = basis({ abgabeAn: true, abgabeCode: 'K7MQ-4TXR', questions: [fq(1)] }); delete d.lehrercode;
-    const p = await master(ctx, d); const r = await p.isChecked('#lehrercode'); await p.close(); return String(r);
+    const p = await master(ctx, d); const r = await p.isChecked('#bestaetigung-code'); await p.close(); return String(r);
   });
   await fall('GW-L03', 'Ohne „Abgabe-Code“ bleibt der Lehrer-Code aus', 'false', async () => {
-    const p = await master(ctx, basis({ questions: [fq(1)] })); const r = await p.isChecked('#lehrercode'); await p.close(); return String(r);
+    const p = await master(ctx, basis({ questions: [fq(1)] })); const r = await p.isChecked('#bestaetigung-code'); await p.close(); return String(r);
   });
   await ctx.close();
 };

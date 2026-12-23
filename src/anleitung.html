@@ -261,14 +261,42 @@
       <li>Ob ein Fenster privat ist, verraten Chrome und Edge der Seite nicht. Liegen aber Daten eines früheren Starts im Browser, steht im Protokoll „Browser mit Daten eines früheren Starts“: Dann war es sicher kein frisches privates Fenster. Fehlt der Eintrag, ist das kein Beweis für ein privates Fenster. Auf einem Gerät, an dem nacheinander mehrere Schüler arbeiten, steht der Eintrag ab dem zweiten.</li>
     </ul>
 
-    <h3>Abgabe mit Lehrer-Code bestätigen</h3>
-    <p>Ist „Abgabe mit Lehrer-Code bestätigen“ an, zeigt das Programm nach dem Erzeugen einen Code wie <code>K7M2-X9PQ</code>. Er steht auch in der Kontrolldatei, nicht aber in der Schüler-Datei. Jede erzeugte Schüler-Datei bekommt einen neuen Code.</p>
+    <h3>Abgabe am Schüler-Gerät bestätigen</h3>
+    <p>Die Bestätigung hält fest, dass eine Abgabe in deiner Gegenwart entstanden ist. Ohne sie kann jemand, der den Schlüssel aus der Schüler-Datei ausliest, sein PDF später zu Hause ändern. Du wählst unter „Ablauf“ eine von zwei Arten. In beiden Fällen sehen Schüler nach dem Abgeben, auch wenn die Zeit abgelaufen ist, nur „Abgegeben“. Ergebnis und PDF gibt es erst nach der Bestätigung. Wird das Fenster neu geladen, kommt wieder die Bestätigungsseite. In der Vorschau gibt es keine Bestätigung.</p>
+    <div class="tabelle"><table>
+      <thead><tr><th></th><th>Lehrer-Code</th><th>USB-Stick</th></tr></thead>
+      <tbody>
+        <tr><td>Du brauchst</td><td>den Code im Kopf oder auf einem Zettel</td><td>einen normalen USB-Stick</td></tr>
+        <tr><td>Am Schüler-Gerät</td><td>Code eintippen</td><td>Stick anstecken, zwei Dateien im Dialog bestätigen, nichts tippen</td></tr>
+        <tr><td>Browser</td><td>alle</td><td>nur Chrome oder Edge</td></tr>
+        <tr><td>Beim Prüfen</td><td>nur die Kontrolldatei</td><td>Kontrolldatei und Quittungen vom Stick</td></tr>
+      </tbody>
+    </table></div>
+
+    <h4>Mit USB-Stick</h4>
+    <ol>
+      <li><b>Einmal einrichten:</b> „Mit USB-Stick“ wählen, Stick anstecken, „USB-Stick einrichten …“ und die Datei <code>Smue-Lehrer-Stick.smuestick</code> auf den Stick speichern. Für weitere Tests nimmst du „Vorhandenen Stick verwenden …“. Überschreibst du die Stick-Datei, lassen sich früher erzeugte Schüler-Dateien nicht mehr bestätigen.</li>
+      <li><b>Nach der Abgabe:</b> Du steckst den Stick an, klickst auf „Mit USB-Stick bestätigen“ und wählst die Stick-Datei. Dann klickst du auf „Quittung auf den Stick speichern“. Der Speichern-Dialog öffnet im Ordner der Stick-Datei, der Name ist schon ausgefüllt. Kontrolliere, dass der Stick ausgewählt ist, und speichere. Erst dann erscheinen Ergebnis und PDF.</li>
+      <li><b>Nach dem Test:</b> Kopiere die Dateien mit der Endung <code>.smuequittung</code> auf deinen Computer und bewahre sie mit den PDFs auf.</li>
+      <li><b>Prüfen:</b> Kontrolldatei und PDFs laden, dann „Quittungen vom Stick laden“ oder „Stick-Ordner wählen“. „Mit USB-Stick bestätigt um …“ steht bei jeder Abgabe mit passender Quittung. Fehlt sie, gilt die Abgabe als verändert. Quittungen, zu denen kein PDF geladen ist, stehen unter der Liste: So fällt eine fehlende Abgabe auf.</li>
+    </ol>
+    <p><b>Warum das sicher ist, in einfachen Worten:</b> Die Stick-Datei enthält eine lange Zufallszahl, die niemand erraten kann. Eine manipulierte Testdatei könnte sie beim Lesen aber kopieren. Deshalb zählt am Ende nicht die Zahl, sondern die Quittung auf deinem Stick: Sie hält den Fingerabdruck genau dieser Abgabe fest. Die Testseite bekommt vom Stick nur, was du in den Dialogen auswählst: die Stick-Datei zum Lesen und eine neue Datei zum Schreiben. Andere Quittungen kann sie so weder lesen noch ändern. Wer sein PDF später ändert, hat dafür keine Quittung auf deinem Stick. Der Stick bleibt immer bei dir.</p>
+    <p><b>Grenzen:</b></p>
+    <ul>
+      <li>Ein Schadprogramm auf dem Schüler-Computer, das auf den angesteckten Stick zugreift, könnte Quittungen ändern oder dazulegen. Steck den Stick nur kurz an, zieh ihn gleich wieder ab und kopiere die Quittungen nach dem Test auf deinen Computer. Lege auf den Stick nichts anderes Vertrauliches.</li>
+      <li>Fragt die Seite nach einem Ordner oder nach einer anderen Datei als beschrieben, brich ab. Dann ist die Testdatei verändert.</li>
+      <li>Die Quittung belegt, was beim Bestätigen abgegeben war, nicht, wie es entstanden ist.</li>
+      <li>In Firefox, Safari und manchen abgesicherten Browsern lässt sich nicht bestätigen. Probiere den Ablauf vorher auf einem Schulgerät aus.</li>
+    </ul>
+
+    <h4>Mit Lehrer-Code</h4>
+    <p>Ist „Mit Lehrer-Code“ gewählt, zeigt das Programm nach dem Erzeugen einen Code wie <code>K7M2-X9PQ</code>. Er steht auch in der Kontrolldatei, nicht aber in der Schüler-Datei. Jede erzeugte Schüler-Datei bekommt einen neuen Code.</p>
     <ul>
       <li>Nach dem Abgeben, auch wenn die Zeit abgelaufen ist, sehen Schüler nur „Abgegeben“ und ein Feld für den Lehrer-Code. Du gehst hin und tippst ihn ein, Groß- und Kleinschreibung und der Bindestrich sind egal. Erst dann erscheinen Ergebnis und PDF.</li>
       <li>Damit ist jede Abgabe mit deinem Code signiert. Wer später zu Hause Antworten im PDF ändert und neu signiert, hat den Code nicht. „Abgaben prüfen“ zeigt dann „verändert“. Bei einer echten Abgabe steht „Mit Lehrer-Code bestätigt um …“ beim Status.</li>
       <li>Sag den Code nicht laut an und lass niemanden zusehen. Ein falscher Code steht im Protokoll.</li>
       <li>Grenzen: Der Code wird auf dem Schüler-Gerät eingetippt. Eine präparierte Testdatei oder eine Browser-Erweiterung könnte ihn mitlesen. Dann kann dieser Schüler für diesen einen Test neu signieren, deshalb gilt der Code nur für diese Schüler-Datei. Erraten lässt er sich praktisch nicht: Er hat 8 Zeichen und wird absichtlich langsam geprüft.</li>
-      <li>Wird das Fenster neu geladen, kommt wieder die Bestätigungsseite. Mit Sicherungsdatei übersteht sie auch einen Absturz.</li>
+      <li>Mit Sicherungsdatei übersteht die Bestätigungsseite auch einen Absturz.</li>
     </ul>
 
     <h3>Schüler-Datei verteilen</h3>
@@ -287,7 +315,7 @@
       <li>Lass alle die Datei in Chrome oder Edge öffnen. Mit „Nur Chrome oder Edge“ (Standard) startet der Test in anderen Browsern nicht, Schüler sehen dann eine Anleitung. Der Safe Exam Browser ist erlaubt.</li>
       <li>Sag den Startcode an, falls du einen vergeben hast.</li>
       <li>Schüler tragen ihren Namen ein und klicken auf „Test starten“. Ab dann läuft die Zeit.</li>
-      <li>Mit Lehrer-Code: Nach der Abgabe tippst du deinen Code am Gerät ein.</li>
+      <li>Mit Lehrer-Code: Nach der Abgabe tippst du deinen Code am Gerät ein. Mit USB-Stick: Du steckst den Stick an und speicherst die Quittung.</li>
       <li>Nach der Abgabe erscheinen die Punkte. Das PDF wird automatisch gespeichert, sonst über den Knopf.</li>
       <li>Sammle die PDFs im Original ein, zum Beispiel über Moodle oder per E-Mail. Ausdrucke und „Als PDF drucken“ sind nicht prüfbar. Wirf gleich einen Blick auf die Ergebnisseite, dort siehst du auch die Zahl der Protokolleinträge.</li>
       <li>Soll eine weitere Person am selben Computer arbeiten, klicke auf „Für die nächste Person freigeben“ und gib die Lehrer-PIN ein. Im selben Browser läuft immer nur ein Durchgang gleichzeitig. Sonst sieht die nächste Person das Ergebnis der vorherigen.</li>
@@ -322,7 +350,8 @@
         <tr><td>Schlüssel</td><td>Jedes Schüler-PDF wird bei der Abgabe damit signiert. So fällt auf, wenn ein PDF nachträglich verändert wurde.</td></tr>
         <tr><td>Fingerabdruck der Schüler-Datei</td><td>Zeigt, ob jemand an der HTML-Datei etwas verändert hat.</td></tr>
         <tr><td>Fragen mit Lösungen</td><td>Damit rechnet das Programm die Punkte aus den Antworten im PDF selbst nach und zeigt die Einzelauswertung.</td></tr>
-        <tr><td>Lehrer-Code (wenn eingeschaltet)</td><td>Prüft, ob du die Abgabe am Gerät bestätigt hast.</td></tr>
+        <tr><td>Lehrer-Code (wenn gewählt)</td><td>Prüft, ob du die Abgabe am Gerät bestätigt hast.</td></tr>
+        <tr><td>Kennung des USB-Sticks (wenn gewählt)</td><td>Verlangt beim Prüfen zu jeder Abgabe eine Quittung. Der Schlüssel des Sticks steht nicht darin.</td></tr>
         <tr><td>Erlaubte Zeit und Notenschlüssel</td><td>Für den Status „auffällig“ und die Note.</td></tr>
       </tbody>
     </table></div>
@@ -339,7 +368,7 @@
       <tbody>
         <tr><td>echt</td><td>Keine Veränderung gefunden, die Punkte stimmen.</td></tr>
         <tr><td>auffällig</td><td>Die Datei ist unverändert, aber die Bearbeitungszeit liegt über der erlaubten Zeit.</td></tr>
-        <tr><td>verändert</td><td>PDF, Prüfdaten, Punkte oder Schüler-Datei wurden verändert, oder die Bestätigung mit dem Lehrer-Code fehlt oder passt nicht.</td></tr>
+        <tr><td>verändert</td><td>PDF, Prüfdaten, Punkte oder Schüler-Datei wurden verändert, oder die Bestätigung (Lehrer-Code, USB-Stick samt Quittung) fehlt oder passt nicht.</td></tr>
         <tr><td>nicht prüfbar</td><td>Das PDF hat keine Prüfdaten, zum Beispiel weil es neu gespeichert oder ausgedruckt wurde. Lass es dir im Original geben.</td></tr>
         <tr><td>anderer Test</td><td>Das PDF gehört nicht zu dieser Kontrolldatei. Stammt es aus demselben Entwurf (Vorschau oder früher erzeugte Schüler-Datei), stehen Antworten und Punkte trotzdem unter „Antworten“, bewertet mit den Lösungen dieser Kontrolldatei. Das ist nur zur Ansicht: Echtheit ist nicht geprüft, eine Note gibt es nicht.</td></tr>
       </tbody>
