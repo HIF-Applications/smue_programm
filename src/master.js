@@ -64,7 +64,7 @@
 
   function emptyDraft() {
     return { sample: false, title: '', subject: '', cls: '', teacher: '', minutes: 20, startCode: '', pin: pin(),
-      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, zwischen: true, lehrercode: false, pdfMode: 'voll',
+      shuffleQ: false, shuffleO: true, showSolutions: true, logBlur: true, fullscreen: true, lock: true, pruefAn: false, pruefArt: 'gesamt', pruefZahl: 2, reveal: false, selfRestart: false, single: false, skipZahl: 2, scoreOnly: false, browserCheck: true, zwischen: true, bestaetigung: 'keine', stickId: '', stickPruef: '', stickName: '', pdfMode: 'voll',
       grading: { on: false, thresholds: [88, 75, 63, 50] }, questions: [] };
   }
   function sampleDraft() {
@@ -119,7 +119,10 @@
       d[k] = typeof d[k] === 'string' ? String(raw[k]) : typeof d[k] === 'number' ? (Number(raw[k]) || 0) : !!raw[k];
     });
     if (['voll', 'punkte', 'ohne', 'quittung'].indexOf(d.pdfMode) < 0) d.pdfMode = 'voll';
-    if (raw.abgabeAn === true && raw.lehrercode === undefined) d.lehrercode = true; /* „Abgabe-Code“ aus 1.3.0 */
+    /* Ältere Entwürfe: Haken „Lehrer-Code“, in 1.3.0 „Abgabe-Code“ */
+    if (raw.bestaetigung === undefined && (raw.lehrercode === true || (raw.abgabeAn === true && raw.lehrercode === undefined))) d.bestaetigung = 'code';
+    if (['keine', 'code', 'stick'].indexOf(d.bestaetigung) < 0) d.bestaetigung = 'keine';
+    if (!/^[0-9a-f]{32}$/.test(d.stickId) || !/^[0-9a-f]{64}$/.test(d.stickPruef)) d.stickId = d.stickPruef = d.stickName = '';
     d.questions = raw.questions;
     var g = raw.grading;
     if (g && Array.isArray(g.thresholds) && g.thresholds.length === 4) d.grading = { on: !!g.on, thresholds: g.thresholds.map(Number) };
@@ -240,7 +243,18 @@
         bindCheck('vollbild', D, 'fullscreen', 'Test im Vollbild erzwingen'),
         bindCheck('nur-chrome', D, 'browserCheck', 'Nur in Chrome oder Edge starten'),
         bindCheck('sicherung', D, 'zwischen', 'Sicherungsdatei verlangen: Antworten laufend auf der Festplatte speichern (übersteht Absturz und Inkognito-Modus)'),
-        bindCheck('lehrercode', D, 'lehrercode', 'Abgabe mit Lehrer-Code bestätigen: Nach dem Abgeben tippst du am Schüler-Gerät einen Code ein, erst dann gibt es Ergebnis und PDF'),
+        h('div', { class: 'feld' }, [h('span', { class: 'etikett', id: 'bestaetigung-t', text: 'Abgabe am Schüler-Gerät bestätigen' }),
+          h('div', { class: 'schalter', role: 'radiogroup', 'aria-labelledby': 'bestaetigung-t', id: 'bestaetigung' }, [
+            ['keine', 'Nicht bestätigen', 'bestaetigung-keine'],
+            ['code', 'Mit Lehrer-Code: Du tippst nach dem Abgeben einen Code ein, erst dann gibt es Ergebnis und PDF', 'bestaetigung-code'],
+            ['stick', 'Mit USB-Stick: Du steckst deinen Stick an, getippt wird nichts (nur Chrome oder Edge)', 'bestaetigung-stick']].map(function (o) {
+            return h('label', { class: 'haken' }, [h('input', { type: 'radio', name: 'bestaetigung', id: o[2], checked: D.bestaetigung === o[0], onchange: function () { D.bestaetigung = o[0]; persist(); renderSettings(); } }), h('span', { text: o[1] })]);
+          }))]),
+        D.bestaetigung === 'stick' ? h('div', { class: 'feld', id: 'stick-einrichtung' }, [
+          h('span', { class: D.stickId ? 'hinweis' : 'problem', id: 'stick-status', text: D.stickId ? 'Stick: ' + (D.stickName || 'ohne Namen') + ' (' + D.stickId.slice(0, 8) + ')' : 'Noch kein Stick eingerichtet.' }),
+          h('div', { class: 'zeile' }, [
+            h('button', { class: 'btn klein', type: 'button', id: 'knopf-stick-neu', text: 'USB-Stick einrichten …', onclick: stickEinrichten }),
+            h('button', { class: 'btn klein still', type: 'button', id: 'knopf-stick-waehlen', text: 'Vorhandenen Stick verwenden …', onclick: stickWaehlen })])]) : null,
         bindCheck('sperre', D, 'lock', 'Kopieren, Einfügen und Rechtsklick sperren'),
         h('p', { class: 'hinweis', text: 'Protokolliert wird, was im Testfenster passiert. Welche Seiten oder Programme außerhalb offen sind, kann ein Browser nicht sehen.' }),
         field('startcode', 'Startcode (optional)', bindText('startcode', D, 'startCode', { autocomplete: 'off' }), 'Ohne diesen Code sehen Schüler die Fragen nicht. Du sagst ihn zu Beginn an.'),
@@ -259,6 +273,50 @@
         bindCheck('noten', g, 'on', 'Note nach Notenschlüssel anzeigen', renderSettings),
         g.on ? h('p', { class: 'hinweis', text: 'Grenzen in Prozent der Gesamtpunkte, darunter Note 5.' }) : null,
         keyRow]));
+  }
+
+  /* ---------- USB-Stick zum Bestätigen der Abgaben ----------
+     Die Stick-Datei liegt nur auf dem Stick. Der Entwurf merkt sich Kennung und Prüfwert, nie den Schlüssel. */
+  var STICK_TYP = [{ description: 'Smü-Lehrer-Stick', accept: { 'application/octet-stream': ['.smuestick'] } }];
+  var STICK_DATEI = 'Smue-Lehrer-Stick.smuestick';
+  function zufallHex(n) { return C.hex(crypto.getRandomValues(new Uint8Array(n))); }
+  function stickMerken(s) {
+    D.stickId = s.id; D.stickPruef = C.stickPruefwert(s.schluessel); D.stickName = String(s.name || '').slice(0, 80);
+    persist(); renderSettings();
+  }
+  function stickEinrichten() {
+    var stick = { art: 'smue-stick', v: 1, id: zufallHex(16), schluessel: zufallHex(32),
+      name: ('Stick von ' + (D.title.trim() || new Date().toLocaleDateString('de-AT'))).slice(0, 80), erstellt: new Date().toISOString() };
+    var text = JSON.stringify(stick, null, 2);
+    if (!fsApi()) {
+      saveFile(STICK_DATEI, text, 'application/octet-stream').then(function (ok) {
+        if (!ok) return;
+        stickMerken(stick);
+        dialog('Stick-Datei heruntergeladen', [h('p', { text: 'Verschiebe „' + STICK_DATEI + '“ aus dem Download-Ordner auf deinen USB-Stick und lösche sie vom Computer.' })],
+          [h('button', { class: 'btn voll', type: 'button', text: 'Verstanden', onclick: closeDialog })]);
+      });
+      return;
+    }
+    window.showSaveFilePicker({ suggestedName: STICK_DATEI, types: STICK_TYP, id: 'smue-stick' }).then(function (handle) {
+      return writeHandle(handle, text).then(function () { stickMerken(stick); toast('Stick eingerichtet.'); });
+    }).catch(function (err) {
+      if (!err || err.name !== 'AbortError') toast('Die Stick-Datei wurde nicht gespeichert.');
+    });
+  }
+  function stickUebernehmen(file) {
+    return file.text().then(function (text) {
+      var s = C.stickLesen(text);
+      if (!s) { toast('Das ist keine Stick-Datei. Sie endet auf .smuestick.'); return; }
+      stickMerken(s); toast('Stick übernommen.');
+    });
+  }
+  var stickInput = h('input', { type: 'file', id: 'datei-stick', accept: '.smuestick', hidden: true });
+  stickInput.addEventListener('change', function () { if (stickInput.files[0]) stickUebernehmen(stickInput.files[0]); stickInput.value = ''; });
+  document.body.append(stickInput);
+  function stickWaehlen() {
+    if (!fsApi()) { stickInput.click(); return; }
+    window.showOpenFilePicker({ types: STICK_TYP, id: 'smue-stick' }).then(function (a) { return a[0].getFile().then(stickUebernehmen); })
+      .catch(function (err) { if (!err || err.name !== 'AbortError') stickInput.click(); });
   }
 
   /* ---------- Fragen ---------- */
@@ -809,6 +867,7 @@
       shuffleQ: D.shuffleQ, shuffleO: D.shuffleO, showSolutions: D.showSolutions, logBlur: D.logBlur,
       fullscreen: !preview && !!D.fullscreen, lock: !!D.lock,
       reveal: !!D.reveal, selfRestart: !!D.selfRestart, single: !!D.single, skips: D.single ? D.skipZahl : 0, scoreOnly: !!D.scoreOnly, browserCheck: !!D.browserCheck, zwischen: !!D.zwischen, lc: lc ? { salz: lc.salz, runden: lc.runden, pruef: C.lcPruefwert(lc.schluessel) } : null, pdfMode: D.pdfMode,
+      stick: !preview && D.bestaetigung === 'stick' && D.stickId ? { id: D.stickId, pruef: D.stickPruef } : null,
       checks: D.pruefAn ? { mode: D.pruefArt === 'frage' ? 'frage' : 'gesamt', n: D.pruefZahl } : null,
       grading: D.grading.on ? D.grading : null
     };
@@ -863,6 +922,7 @@
     var parsed = new DOMParser().parseFromString(html, 'text/html');
     var fp = C.fingerprint(['smu-meta', 'smu-data', 'smu-core', 'smu-code'].map(function (i) { return parsed.getElementById(i).textContent; }));
     return { html: html, kontrolle: { art: 'smue-kontrolle', v: 1, id: id, secret: secret, fp: fp, title: meta.title, cls: meta.cls, minutes: meta.minutes, grading: meta.grading,
+      stick: meta.stick ? { id: meta.stick.id } : undefined,
       abgabecode: lc ? lc.code : undefined, lcSalz: lc ? lc.salz : undefined, lcRunden: lc ? lc.runden : undefined,
       questions: questions.map(function (q) { var c = JSON.parse(JSON.stringify(q)); delete c.image; return c; }) } };
   }
@@ -893,8 +953,10 @@
   }
   function closeDialog() { var d = document.getElementById('dialog'); if (d) d.remove(); }
 
-  function check() {
+  function check(erzeugt) {
     var r = validate();
+    /* Nur beim Erzeugen: Vorschau und PDF-Export brauchen keinen Stick */
+    if (erzeugt && D.bestaetigung === 'stick' && !D.stickId) r.general.push('Richte zuerst einen USB-Stick ein.');
     renderQuestions();
     if (!r.general.length && !r.count) return true;
     var first = Object.keys(problems)[0];
@@ -934,12 +996,12 @@
   }
   /* Neuer Lehrer-Code samt abgeleitetem Schlüssel (dauert einen Moment) */
   function neuerLehrercode() {
-    if (!D.lehrercode) return Promise.resolve(null);
+    if (D.bestaetigung !== 'code') return Promise.resolve(null);
     var lc = { code: C.lcNeu(), salz: C.hex(crypto.getRandomValues(new Uint8Array(16))), runden: C.LC_RUNDEN };
     return C.lcSchluessel(lc.code, lc.salz, lc.runden).then(function (k) { lc.schluessel = k; return lc; });
   }
   function generate() {
-    if (!check()) return;
+    if (!check(true)) return;
     neuerLehrercode().then(erzeugen, function (e) { toast(e && e.message || 'Der Lehrer-Code konnte nicht erzeugt werden.'); });
   }
   function erzeugen(lc) {
@@ -965,7 +1027,7 @@
       return download();
     }).then(function (ok) {
       if (!ok) return;
-      var code = String(D.startCode || '').trim();
+      var code = String(D.startCode || '').trim(), stick = built.kontrolle.stick;
       dialog('Schüler-Datei gespeichert', [
         h('p', { text: (ordner ? 'Ordner „' + ordner + '“: ' : 'Download-Ordner: ') + name }),
         h('div', { class: 'codes' }, [
@@ -973,6 +1035,7 @@
           h('span', { text: 'Lehrer-PIN' }), h('b', { text: String(D.pin).trim() })].concat(lc ? [
           h('span', { text: 'Lehrer-Code für die Abgabe' }), h('b', { id: 'abgabecode', text: lc.code })] : [])),
         lc ? h('p', { class: 'hinweis', text: 'Den Lehrer-Code tippst du nach dem Abgeben an jedem Schüler-Gerät ein. Sag ihn nicht laut an und lass niemanden zusehen. Er steht auch in der Kontrolldatei und gilt nur für diese Schüler-Datei.' }) : null,
+        stick ? h('p', { class: 'hinweis', id: 'stick-hinweis', text: 'Nimm deinen USB-Stick („' + (D.stickName || stick.id.slice(0, 8)) + '“) zum Test mit und probiere das Bestätigen vorher einmal aus. Die Schüler brauchen dafür Chrome oder Edge, in anderen Browsern lässt sich die Abgabe nicht bestätigen.' }) : null,
         h('p', { class: ok === 'ok' ? 'hinweis' : 'problem', text: ok === 'ok' ? 'Die Kontrolldatei ' + kname + ' ist ebenfalls gespeichert. Gib sie nie weiter: Sie enthält die Lösungen und den Schlüssel zum Prüfen der Abgaben.' : 'Die Kontrolldatei wurde nicht gespeichert. Ohne sie kannst du die Abgaben nicht prüfen. Erzeuge die Schüler-Datei noch einmal.' }),
         h('p', { class: 'hinweis', text: 'Notiere dir Startcode und PIN' + (lc ? ' und den Lehrer-Code' : '') + '. Schüler brauchen nur die Schüler-Datei und einen Browser, auch ohne Internet.' })
       ], [h('button', { class: 'btn voll', type: 'button', text: 'Fertig', onclick: closeDialog })]);
@@ -1107,8 +1170,8 @@
   });
 
   /* ---------- Abgaben prüfen ---------- */
-  var K = null, rows = [];
-  var LABEL = { echt: 'echt', auffaellig: 'auffällig', veraendert: 'verändert', ohne: 'nicht prüfbar', fremd: 'anderer Test' };
+  var K = null, rows = [], quittungen = [];
+  var LABEL = { echt: 'echt', auffaellig: 'auffällig', veraendert: 'verändert', ohne: 'nicht prüfbar', fremd: 'anderer Test', unbestaetigt: 'Quittung nicht geladen' };
   function zeit(ms) { return new Date(ms).toLocaleTimeString('de-AT', { hour: '2-digit', minute: '2-digit', second: '2-digit' }); }
   function logText(e) {
     if (e.type === 'switch') return zeit(e.at) + (e.q ? ' Frage ' + e.q + ': ' : ': ') + 'Testfenster verlassen' + (e.back ? ' bis ' + zeit(e.back) : '');
@@ -1117,9 +1180,13 @@
   function renderCheck() {
     document.getElementById('pruef-kontrolle').textContent = K ? 'Geladen: ' + K.title + (K.cls ? ', Klasse ' + K.cls : '') : 'Noch keine Kontrolldatei geladen.';
     document.getElementById('knopf-pdf').disabled = !K;
+    var mitStick = !!(K && K.stick);
+    document.getElementById('pruef-stick').hidden = !mitStick;
+    document.getElementById('pruef-quittungen').textContent = !mitStick ? '' : quittungen.length ? quittungen.length + (quittungen.length === 1 ? ' Quittung geladen.' : ' Quittungen geladen.') : 'Noch keine Quittungen geladen.';
     var box = document.getElementById('pruef-liste');
     box.textContent = '';
     if (!rows.length) return;
+    var ohne = ohnePdf();
     var names = {};
     rows.forEach(function (r) { var k = r.name.trim().toLowerCase(); if (k) names[k] = (names[k] || 0) + 1; });
     var ok = rows.filter(function (r) { return r.status === 'echt'; }).length;
@@ -1136,11 +1203,62 @@
           h('td', { class: 'umbruch', text: r.datei }), h('td', { class: 'umbruch', text: r.name || '–' }),
           h('td', { text: r.earned === null ? '–' : C.fmt(r.earned) + ' von ' + C.fmt(r.max) }),
           h('td', { text: r.note ? String(r.note.nr) : '–' }),
-          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(r.bestaetigt ? [h('div', { class: 'hinweis bestaetigt', text: 'Mit Lehrer-Code bestätigt um ' + zeit(r.bestaetigt) })] : [], notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
+          h('td', {}, [h('b', { class: 'status ' + r.status, text: LABEL[r.status] })].concat(r.bestaetigt ? [h('div', { class: 'hinweis bestaetigt', text: 'Mit ' + (K.stick ? 'USB-Stick' : 'Lehrer-Code') + ' bestätigt um ' + zeit(r.bestaetigt) })] : [], notes.map(function (t) { return h('div', { class: 'hinweis', text: t }); }))),
           h('td', {}, r.fragen ? [h('details', { class: 'antworten' }, [h('summary', { text: r.fragen.length + ' Fragen' }), fragenTabelle(r)])] : [h('span', { text: '–' })]),
           h('td', {}, r.log.length ? [h('details', { class: 'protokoll' }, [h('summary', { text: r.log.length + (r.log.length === 1 ? ' Eintrag' : ' Einträge') }),
             h('ul', {}, r.log.map(function (e) { return h('li', { text: logText(e) }); }))])] : [h('span', { text: 'keine' })])]);
       }))])]));
+    if (ohne.length) box.append(h('ul', { id: 'quittungen-ohne-pdf' }, ohne.map(function (q) {
+      return h('li', { class: 'problem', text: 'Quittung ohne PDF: ' + String(q.first || '') + ' ' + String(q.last || '') + (q.cls ? ' (' + q.cls + ')' : '') + ', bestätigt um ' + zeit(Number(q.at)) });
+    })));
+  }
+  /* Quittungen dieses Tests, zu denen noch kein PDF geladen ist: So fallen fehlende Abgaben auf */
+  function ohnePdf() {
+    if (!K || !K.stick) return [];
+    var da = {};
+    rows.forEach(function (r) { if (r.stickHash) da[r.stickHash] = 1; });
+    return quittungen.filter(function (q) {
+      if (q.test !== K.id || da[q.hash]) return false;
+      da[q.hash] = 1; return true;
+    });
+  }
+  /* Neue Quittungen dazunehmen und die schon geladenen PDFs noch einmal prüfen */
+  function quittungenLaden(files) {
+    if (!K) return Promise.resolve();
+    var fuer = K;
+    return Promise.all(Array.prototype.map.call(files, function (f) {
+      return f.text().then(C.quittungLesen, function () { return null; });
+    })).then(function (liste) {
+      if (K !== fuer) return;
+      var neu = liste.filter(Boolean);
+      neu.forEach(function (q) { if (!quittungen.some(function (a) { return a.hash === q.hash; })) quittungen.push(q); });
+      K.quittungen = quittungen;
+      rows.forEach(function (r) {
+        if (!r.bytes) return;
+        var p = C.pruefen(r.bytes, K);
+        /* Hinweise aus dem Nachrechnen (Python, MegaCard) bleiben stehen */
+        r.hinweise = p.hinweise.concat(r.hinweise.slice(r.nPruefHinweise));
+        r.nPruefHinweise = p.hinweise.length;
+        r.status = p.status; r.bestaetigt = p.bestaetigt;
+      });
+      if (!neu.length) toast('Keine Quittungen gefunden. Sie enden auf .smuequittung.');
+      else if (neu.length < liste.length) toast('Einige Dateien sind keine Quittungen und wurden übergangen.');
+      renderCheck();
+    });
+  }
+  /* Ordner auf dem Stick: alle *.smuequittung darin (ohne Unterordner) */
+  function ordnerQuittungen() {
+    window.showDirectoryPicker({ id: 'smue-stick' }).then(function (dir) {
+      var it = dir.values(), dateien = [];
+      function weiter() {
+        return it.next().then(function (e) {
+          if (e.done) return quittungenLaden(dateien);
+          if (e.value.kind !== 'file' || !/\.smuequittung$/i.test(e.value.name)) return weiter();
+          return e.value.getFile().then(function (f) { dateien.push(f); return weiter(); });
+        });
+      }
+      return weiter();
+    }).catch(function (err) { if (!err || err.name !== 'AbortError') toast('Der Ordner konnte nicht gelesen werden.'); });
   }
   /* Einzelauswertung aus den Prüfdaten: auch wenn das Schüler-PDF nur eine Abgabebestätigung ist */
   var MARKE = { full: '✓', partial: '±', wrong: '✗', empty: '✗', revealed: '–', offen: '?' };
@@ -1194,7 +1312,10 @@
     return Promise.all(Array.prototype.map.call(files, function (f) {
       return new Promise(function (res) {
         var rd = new FileReader();
-        rd.onload = function () { var r = C.pruefen(new Uint8Array(rd.result), K); r.datei = f.name; res(r); };
+        rd.onload = function () {
+          var bytes = new Uint8Array(rd.result), r = C.pruefen(bytes, K);
+          r.datei = f.name; r.bytes = bytes; r.nPruefHinweise = r.hinweise.length; res(r);
+        };
         rd.onerror = function () { res({ datei: f.name, status: 'ohne', hinweise: ['Die Datei konnte nicht gelesen werden.'], name: '', earned: null, note: null, log: [] }); };
         rd.readAsArrayBuffer(f);
       });
@@ -1215,7 +1336,7 @@
         var k = JSON.parse(rd.result);
         if (k.art !== 'smue-kontrolle' || !Array.isArray(k.questions) || !k.secret) throw new Error('art');
       } catch (e) { document.getElementById('pruef-kontrolle').textContent = 'Das ist keine Kontrolldatei. Sie endet auf _Kontrolle.json.'; return; }
-      K = null; rows = []; renderCheck();
+      K = null; rows = []; quittungen = []; renderCheck();
       /* Mit Lehrer-Code: Schlüssel einmal ableiten, bevor Abgaben geprüft werden */
       var fertig = function () { K = k; renderCheck(); };
       if (!k.abgabecode) return fertig();
@@ -1224,6 +1345,11 @@
     };
     rd.readAsText(f); kInput.value = '';
   });
+  var qInput = document.getElementById('datei-quittungen'), qOrdner = document.getElementById('knopf-quittungen-ordner');
+  document.getElementById('knopf-quittungen').addEventListener('click', function () { qInput.click(); });
+  qInput.addEventListener('change', function () { if (qInput.files.length) quittungenLaden(Array.prototype.slice.call(qInput.files)); qInput.value = ''; });
+  qOrdner.hidden = !(fsApi() && window.showDirectoryPicker);
+  qOrdner.addEventListener('click', ordnerQuittungen);
   pInput.addEventListener('change', function () {
     if (!K || !pInput.files.length) return;
     readAll(pInput.files).then(function (neu) {

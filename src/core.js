@@ -743,6 +743,30 @@
     return JSON.stringify([P.test, P.first, P.last, P.cls || '', P.startedAt, P.submittedAt, !!P.auto, P.answers || {}, P.revealed || {}, P.lc ? P.lc.at : 0]);
   }
 
+  /* ---------- USB-Stick: Die Lehrkraft bestätigt jede Abgabe mit ihrem Stick ----------
+     Die Stick-Datei trägt einen Zufallsschlüssel, die Schüler-Datei kennt nur den Prüfwert. Ein Schlüssel, den die
+     Schüler-Seite lesen kann, ließe sich aber kopieren. Beweiskraft hat deshalb erst die Quittung: Sie hält den
+     Fingerabdruck der Abgabe fest und liegt auf dem Stick der Lehrkraft, nicht beim Schüler. */
+  function sha256hex(s) { return hex(sha256(s)); }
+  function stickPruefwert(schluessel) { return sha256hex('smue-stick:' + schluessel); }
+  /* Inhalt einer Stick-Datei; null, wenn es keine ist */
+  function stickLesen(text) {
+    try {
+      var s = JSON.parse(text);
+      return s && s.art === 'smue-stick' && /^[0-9a-f]{32}$/.test(s.id) && /^[0-9a-f]{64}$/.test(s.schluessel) ? s : null;
+    } catch (e) { return null; }
+  }
+  function quittungLesen(text) {
+    try {
+      var q = JSON.parse(text);
+      return q && q.art === 'smue-quittung' && /^[0-9a-f]{64}$/.test(q.hash) ? q : null;
+    } catch (e) { return null; }
+  }
+  /* Wie lcNachricht, mit dem Zeitpunkt der Bestätigung am Stick */
+  function stickNachricht(P) {
+    return JSON.stringify([P.test, P.first, P.last, P.cls || '', P.startedAt, P.submittedAt, !!P.auto, P.answers || {}, P.revealed || {}, P.stick ? P.stick.at : 0]);
+  }
+
   /* Fingerabdruck einer Schüler-Datei: Einstellungen, Fragen und Programmcode */
   function fingerprint(parts) { return hex(sha256(parts.join('\n--\n'))); }
 
@@ -820,6 +844,17 @@
       else if (!(P.lc.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
       else r.bestaetigt = P.lc.at;
     }
+    if (K.stick) {
+      /* r.stickHash: damit „Abgaben prüfen“ Quittungen ohne PDF erkennt */
+      if (P.stick) r.stickHash = sha256hex(stickNachricht(P));
+      if (!P.stick || !P.stick.hash) { r.status = 'veraendert'; r.hinweise.push('Die Abgabe wurde nicht mit dem USB-Stick bestätigt.'); }
+      else if (P.stick.hash !== r.stickHash || P.stick.id !== K.stick.id) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung passt nicht zu dieser Abgabe.'); }
+      else if (!(P.stick.at >= P.submittedAt)) { r.status = 'veraendert'; r.hinweise.push('Die Bestätigung liegt vor der Abgabe.'); }
+      /* Ohne Quittung beweist das PDF nichts: der Schlüssel der Schüler-Datei lässt sich auslesen */
+      else if (!K.quittungen || !K.quittungen.length) { if (r.status === 'echt' || r.status === 'auffaellig') r.status = 'unbestaetigt'; r.hinweise.push('Quittungen vom Stick laden, um die Bestätigung zu prüfen.'); }
+      else if (!K.quittungen.some(function (q) { return q.hash === r.stickHash; })) { r.status = 'veraendert'; r.hinweise.push('Keine Quittung auf dem Stick: Die Abgabe wurde nicht vor Ort bestätigt.'); }
+      else r.bestaetigt = P.stick.at;
+    }
     r.grading = K.grading;
     var e = bewerte(r, K, P), m = r.max;
     /* Python-Punkte, die die Schüler-Datei bei der Abgabe selbst gerechnet hat, stecken in den angezeigten Punkten.
@@ -873,7 +908,8 @@
     grade: grade, gradeRevealed: gradeRevealed, gradeLabel: gradeLabel, hash: hash, seal: seal, unseal: unseal,
     sha256: sha256, hex: hex, hmac: hmac, b64Text: b64Text, textB64: textB64, fingerprint: fingerprint, pruefBlock: pruefBlock, pruefStelle: pruefStelle, siegeln: siegeln, pruefen: pruefen, utf8: utf8,
     mcDateien: mcDateien, mcProjekt: mcProjekt, mcAblauf: mcAblauf, mcLauf: mcLauf, mcPruefen: mcPruefen, mcB64: mcB64, mcBytes: mcBytes, mcAbweichung: mcAbweichung, megacardNachtragen: megacardNachtragen,
-    lcNeu: lcNeu, lcNorm: lcNorm, lcSchluessel: lcSchluessel, pbkdf2Js: pbkdf2Js, lcPruefwert: lcPruefwert, lcNachricht: lcNachricht, LC_RUNDEN: LC_RUNDEN
+    lcNeu: lcNeu, lcNorm: lcNorm, lcSchluessel: lcSchluessel, pbkdf2Js: pbkdf2Js, lcPruefwert: lcPruefwert, lcNachricht: lcNachricht, LC_RUNDEN: LC_RUNDEN,
+    sha256hex: sha256hex, stickPruefwert: stickPruefwert, stickLesen: stickLesen, quittungLesen: quittungLesen, stickNachricht: stickNachricht
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   root.SMU = api;

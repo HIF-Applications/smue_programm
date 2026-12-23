@@ -70,7 +70,7 @@ body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-a
 .bildangaben { display: grid; gap: 8px; min-width: 0; }
 .pruef-schritt { display: grid; gap: 6px; }
 .umbruch { overflow-wrap: anywhere; }
-.status.echt { color: var(--gruen); } .status.auffaellig, .status.ohne { color: var(--gelb); } .status.veraendert, .status.fremd { color: var(--rot); }
+.status.echt { color: var(--gruen); } .status.auffaellig, .status.ohne, .status.unbestaetigt { color: var(--gelb); } .status.veraendert, .status.fremd { color: var(--rot); }
 #pruef-liste td ul { margin: 6px 0 0; padding-left: 18px; font-size: 14px; }
 .anleitung-text#pruef-text { display: grid; gap: 16px; align-content: start; }
 .anleitung-text#pruef-text > * + * { margin-top: 0; }

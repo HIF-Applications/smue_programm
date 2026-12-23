@@ -12,6 +12,14 @@
     <div class="pruef-schritt">
       <div><button class="btn klein voll" type="button" id="knopf-pdf" disabled>2. PDFs auswählen</button></div>
     </div>
+    <div class="pruef-schritt" id="pruef-stick" hidden>
+      <div class="zeile">
+        <button class="btn klein" type="button" id="knopf-quittungen">3. Quittungen vom Stick laden</button>
+        <button class="btn klein still" type="button" id="knopf-quittungen-ordner" hidden>Stick-Ordner wählen</button>
+      </div>
+      <p class="hinweis" id="pruef-quittungen"></p>
+    </div>
+    <input type="file" id="datei-quittungen" accept=".smuequittung" multiple hidden>
     <input type="file" id="datei-kontrolle" accept=".json,application/json" hidden>
     <input type="file" id="datei-abgaben" accept=".pdf,application/pdf" multiple hidden>
     <div id="pruef-liste"></div>

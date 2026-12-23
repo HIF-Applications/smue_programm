@@ -73,7 +73,7 @@
     panel: 'Seitenleiste oder Entwicklertools', size: 'Fenstergröße', ext: 'Fremde Inhalte auf der Seite', burst: 'Text auf einmal eingetragen',
     back: 'Antwort kurz nach der Rückkehr', idle: 'Keine Aktivität', reload: 'Seite neu geladen', monitor: 'Zweiter Bildschirm',
     reveal: 'Frage aufgelöst', skip: 'Frage übersprungen', nofs: 'Kein Vollbild möglich', nav: 'Seite verlassen versucht (Zurück, Wischgeste)',
-    profil: 'Browser mit Daten eines früheren Starts', zw: 'Sicherungsdatei', lc: 'Lehrer-Code falsch eingegeben'
+    profil: 'Browser mit Daten eines früheren Starts', zw: 'Sicherungsdatei', lc: 'Lehrer-Code falsch eingegeben', stick: 'Falscher USB-Stick gewählt'
   };
   var lastLog = {}, seenOnce = {};
   function logging() { return M.logBlur && S && S.phase === 'test'; }
@@ -897,7 +897,8 @@
     if (Z.h) zPlanen(true);
     nachAbgabe();
   }
-  function nachAbgabe() { if (lcOffen()) viewBestaetigen(); else abschluss(true); }
+  function nachAbgabe() { if (bestaetigungOffen()) viewBestaetigen(); else abschluss(true); }
+  function bestaetigungOffen() { return lcOffen() || stickOffen(); }
 
   /* ---------- Lehrer-Code: Die Lehrkraft bestätigt die Abgabe am Gerät, erst dann Ergebnis und PDF ----------
      Aus dem Code wird ein Schlüssel abgeleitet, der nur kurz im Speicher liegt. Gespeichert wird nur die Signatur
@@ -907,8 +908,16 @@
     return { test: M.id, first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt, submittedAt: S.submittedAt, auto: !!S.auto,
       answers: S.answers, revealed: S.revealed || {}, lc: { at: at } };
   }
+  /* Die Bestätigungsseite ist für Lehrer-Code und USB-Stick dieselbe, nur die Eingabe unterscheidet sich */
+  function seiteBestaetigen(hinweis, teile) {
+    app.append(h('main', { class: 'seite' }, [kopf(), h('div', { class: 'blatt', id: 'bestaetigen' }, [
+      h('h2', { text: 'Abgegeben' }),
+      h('p', { text: fullName() + (S.auto ? ', automatisch abgegeben um ' : ', abgegeben um ') + clock(S.submittedAt) + ' Uhr. Deine Antworten sind gespeichert und können nicht mehr geändert werden.' }),
+      h('p', { class: 'hinweis-stark', text: hinweis })].concat(teile))]));
+  }
   function viewBestaetigen() {
     clear();
+    if (M.stick) { viewStick(); return; }
     var input = h('input', { type: 'password', id: 'lehrer-code', 'aria-label': 'Lehrer-Code', placeholder: 'Lehrer-Code', autocomplete: 'off', spellcheck: 'false', autocapitalize: 'characters' });
     var knopf = h('button', { class: 'btn voll', type: 'submit', id: 'code-bestaetigen', text: 'Abgabe bestätigen' });
     var err = h('p', { class: 'fehler', role: 'alert', id: 'code-fehler' });
@@ -934,12 +943,69 @@
         knopf.disabled = false; input.disabled = false; err.textContent = (x && x.message) || 'Der Code konnte nicht geprüft werden.';
       });
     } }, [input, knopf]);
-    app.append(h('main', { class: 'seite' }, [kopf(), h('div', { class: 'blatt', id: 'bestaetigen' }, [
-      h('h2', { text: 'Abgegeben' }),
-      h('p', { text: fullName() + (S.auto ? ', automatisch abgegeben um ' : ', abgegeben um ') + clock(S.submittedAt) + ' Uhr. Deine Antworten sind gespeichert und können nicht mehr geändert werden.' }),
-      h('p', { class: 'hinweis-stark', text: 'Ruf deine Lehrkraft. Sie bestätigt die Abgabe mit ihrem Code, erst dann siehst du dein Ergebnis und bekommst das PDF.' }),
-      form, err])]));
+    seiteBestaetigen('Ruf deine Lehrkraft. Sie bestätigt die Abgabe mit ihrem Code, erst dann siehst du dein Ergebnis und bekommst das PDF.', [form, err]);
     input.focus();
+  }
+
+  /* ---------- USB-Stick der Lehrkraft ----------
+     Die Seite liest nur die eine Stick-Datei und schreibt genau eine neue Quittungsdatei. Sie bekommt nie Zugriff auf
+     den Ordner und kann so keine anderen Quittungen lesen oder ändern. Der Schlüssel bleibt nur im Speicher, getippt
+     wird nichts. Als bestätigt gilt die Abgabe erst, wenn die Quittung geschrieben ist. */
+  function stickOffen() { return !!(M.stick && !M.preview && !(S.stick && S.stick.hash)); }
+  function viewStick() {
+    var err = h('p', { class: 'fehler', role: 'alert', id: 'stick-fehler' });
+    var hinweis = 'Ruf deine Lehrkraft. Sie steckt ihren USB-Stick an und wählt die Stick-Datei.';
+    if (!window.showOpenFilePicker || !window.showSaveFilePicker) {
+      err.textContent = 'Bestätigen mit USB-Stick geht nur in Chrome oder Edge.';
+      seiteBestaetigen(hinweis, [err]);
+      return;
+    }
+    var stick = null, datei = null; /* Inhalt und Handle der Stick-Datei */
+    var waehlen = h('button', { class: 'btn voll', type: 'button', id: 'stick-bestaetigen', text: 'Mit USB-Stick bestätigen', onclick: lesen });
+    /* Zweiter Klick: Der Speichern-Dialog braucht eine frische Benutzeraktion */
+    var speichern = h('button', { class: 'btn voll', type: 'button', id: 'quittung-speichern', text: 'Quittung auf den Stick speichern', onclick: quittieren });
+    speichern.hidden = true;
+    function sperren(an) { waehlen.disabled = an; speichern.disabled = an; }
+    function fehler(e, text) { sperren(false); if (!e || e.name !== 'AbortError') err.textContent = text; }
+    function lesen() {
+      sperren(true); err.textContent = ''; stick = null; datei = null; speichern.hidden = true; waehlen.className = 'btn voll';
+      window.showOpenFilePicker({ types: [{ description: 'Smü-Lehrer-Stick', accept: { 'application/octet-stream': ['.smuestick'] } }], id: 'smue-stick' }).then(function (a) {
+        return a[0].getFile().then(function (f) { return f.text(); }).then(function (text) {
+          var s = C.stickLesen(text);
+          if (!s || s.id !== M.stick.id || C.stickPruefwert(s.schluessel) !== M.stick.pruef) {
+            if (M.logBlur && S.log.length < 400) S.log.push({ type: 'event', kind: 'stick', at: Date.now(), text: 'Falscher USB-Stick gewählt', q: null });
+            save();
+            sperren(false); err.textContent = 'Das ist nicht der Stick für diesen Test.';
+            return;
+          }
+          stick = s; datei = a[0];
+          sperren(false); speichern.hidden = false; waehlen.className = 'btn';
+          speichern.focus();
+        });
+      }).catch(function (e) { fehler(e, 'Die Stick-Datei konnte nicht gelesen werden.'); });
+    }
+    function quittieren() {
+      if (!stick) return;
+      sperren(true); err.textContent = '';
+      var at = Math.max(Date.now(), S.submittedAt), d = new Date(at);
+      var uhr = [d.getHours(), d.getMinutes(), d.getSeconds()].map(function (n) { return (n < 10 ? '0' : '') + n; }).join('');
+      var daten = lcDaten(at); delete daten.lc; daten.stick = { at: at };
+      var fingerabdruck = C.sha256hex(C.stickNachricht(daten));
+      window.showSaveFilePicker({ suggestedName: sauber(S.last).slice(0, 50) + '_' + sauber(S.first).slice(0, 50) + '_' + uhr + '.smuequittung',
+        startIn: datei, types: [{ description: 'Smü-Quittung', accept: { 'application/octet-stream': ['.smuequittung'] } }] }).then(function (ziel) {
+        var text = JSON.stringify({ art: 'smue-quittung', v: 1, stick: stick.id, test: M.id, first: S.first, last: S.last, cls: S.cls,
+          submittedAt: S.submittedAt, at: at, hash: fingerabdruck, mac: C.hmac(stick.schluessel, fingerabdruck) }, null, 2);
+        return ziel.createWritable().then(function (w) { return w.write(text).then(function () { return w.close(); }); });
+      }).then(function () {
+        S.stick = { at: at, id: stick.id, hash: fingerabdruck };
+        stick = null; datei = null;
+        save();
+        if (Z.h) zPlanen(true);
+        abschluss(true);
+      }, function (e) { fehler(e, 'Die Quittung konnte nicht gespeichert werden. Steckt der Stick noch?'); });
+    }
+    seiteBestaetigen(hinweis + ' Erst dann siehst du dein Ergebnis und bekommst das PDF.', [h('div', { class: 'zeile stick' }, [waehlen, speichern]), err]);
+    waehlen.focus();
   }
 
   /* Python-Aufgaben, deren Tests in der Schüler-Datei stecken („Punkte zeigen“): Sie werden bei der Abgabe bewertet.
@@ -1347,6 +1413,7 @@
     var facts = [['Name', fullName()], ['Klasse', S.cls || '–'], ['Beginn', dt(S.startedAt) + ' Uhr'], ['Abgabe', dt(S.submittedAt) + ' Uhr'], ['Bearbeitungszeit', mmss(mins) + ' min (von ' + M.minutes + ' min)']];
     if (M.teacher) facts.push(['Lehrkraft', M.teacher]);
     if (S.lc && S.lc.mac) facts.push(['Bestätigt', 'mit Lehrer-Code am ' + dt(S.lc.at) + ' Uhr']);
+    if (S.stick && S.stick.hash) facts.push(['Bestätigt', 'mit USB-Stick am ' + dt(S.stick.at) + ' Uhr']);
     if (S.browser) facts.push(['Browser', S.browser]);
     var plog = protocol();
     if (M.checks) facts.push(['Prüfknopf benutzt', Object.keys(S.checks || {}).reduce(function (n, k) { return n + S.checks[k]; }, 0) + ' Mal']);
@@ -1486,7 +1553,7 @@
     if (!SECRET) { doc.save(name); return Promise.resolve(null); }
     /* Prüfdaten: alle Rohdaten und zwei Signaturen. Sie liegen in einem eigenen PDF-Objekt und bleiben beim Lesen unsichtbar. */
     var pruef = C.b64Text(JSON.stringify({ v: 1, test: M.id, fp: selfPrint(), first: S.first, last: S.last, cls: S.cls, startedAt: S.startedAt,
-      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct }, lc: S.lc || undefined }));
+      submittedAt: S.submittedAt, auto: !!S.auto, answers: S.answers, revealed: S.revealed || {}, log: S.log || [], py: S.pyPunkte || {}, shown: { earned: r.earned, max: r.max, pct: r.pct }, lc: S.lc || undefined, stick: S.stick || undefined }));
     var block = C.pruefBlock(pruef, C.hmac(SECRET, pruef));
     doc.internal.events.subscribe('postPutResources', function () {
       doc.internal.newObject();
@@ -2130,7 +2197,7 @@
         : 'Seite neu geladen'));
     }
     save();
-    if (S.phase === 'done') { if (lcOffen()) viewBestaetigen(); else abschluss(pyFehlt().length > 0); } /* Neu geladen, während Python noch rechnete: danach das PDF anbieten */
+    if (S.phase === 'done') { if (bestaetigungOffen()) viewBestaetigen(); else abschluss(pyFehlt().length > 0); } /* Neu geladen, während Python noch rechnete: danach das PDF anbieten */
     else if (Date.now() >= S.endsAt) { submit(true); }
     else viewTest();
   }
