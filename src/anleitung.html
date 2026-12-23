@@ -308,6 +308,7 @@
       <li>Den <b>Rückfall</b> wählen: Lehrer-Code (Standard) oder USB-Stick. Er gilt, wenn der Server bei der Abgabe nicht erreichbar ist.</li>
       <li>„Schüler-Datei erzeugen“. Das Programm holt dabei den Schlüssel vom Server, ohne Verbindung entsteht keine Datei. Du bekommst drei Dateien: Schüler-Datei, Kontrolldatei und die Server-Anmeldedatei <code>.smue-server.json</code>.</li>
       <li>Die Server-Anmeldedatei <b>vor dem Test</b> in der Lehrer-Oberfläche des Schulservers hochladen.</li>
+      <li>Den Test <b>zu Beginn der Stunde</b> in der Lehrer-Oberfläche des Schulservers öffnen („Test öffnen“). Er schließt sich nach der Testdauer plus einem Puffer (meist 20 Minuten) von selbst, du kannst ihn verlängern oder sofort schließen. Außerhalb dieses Fensters nimmt der Server nichts an, dann bestätigen die Schüler mit dem Rückfall.</li>
     </ol>
     <h4>Für die Schüler</h4>
     <ol>
@@ -317,7 +318,7 @@
     </ol>
     <h4>Rückfall und Prüfen</h4>
     <ul>
-      <li>Ist der Server nicht erreichbar, ist seine Antwort ungültig oder wird das Anmeldefenster ohne Ergebnis geschlossen, zeigt die Seite zusätzlich die Eingabe für den Lehrer-Code bzw. die Bestätigung mit USB-Stick. „Nochmal mit Schulkonto versuchen“ bleibt möglich.</li>
+      <li>Ist der Server nicht erreichbar, lehnt er die Abgabe ab (dann steht sein Grund da, z. B. „Der Test ist am Schulserver nicht geöffnet.“), ist seine Antwort ungültig oder wird das Anmeldefenster ohne Ergebnis geschlossen, zeigt die Seite zusätzlich die Eingabe für den Lehrer-Code bzw. die Bestätigung mit USB-Stick. „Nochmal mit Schulkonto versuchen“ bleibt möglich.</li>
       <li>„Abgaben prüfen“ braucht keine Verbindung zum Server. Dort steht „Vom Schulserver bestätigt um … als …“ mit Datum. Achte darauf, dass der Zeitpunkt zum Test passt. Weicht der angemeldete Name vom eingetragenen ab, steht ein Hinweis dabei. Bei „Rückfall: ohne Schulserver bestätigt.“ wurde mit Lehrer-Code oder Stick bestätigt. Ohne jede Bestätigung gilt die Abgabe als verändert.</li>
       <li>Grenzen: Die Anmeldung belegt, wer bestätigt hat, nicht wer die Antworten geschrieben hat. Das Passwort wird am Schüler-Gerät eingetippt.</li>
     </ul>

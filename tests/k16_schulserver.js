@@ -6,6 +6,7 @@ const { fall, klasse, basis, kontext, master, warte, pdfText, TMP } = H;
 
 const URL_S = 'https://smue.test';
 const HINWEIS = 'Nur zum Ausprobieren. Nicht für echte Tests mit Schülern verwenden.';
+const ZU = 'Der Test ist am Schulserver nicht geöffnet.';
 const fq = (i, o) => Object.assign({ id: 'q' + i, type: 'text', prompt: 'Frage ' + i, points: 1, accepted: ['ja'], distractors: [], caseSensitive: false, typo: false }, o);
 const entwurf = mehr => basis(Object.assign({ bestaetigung: 'server', serverUrl: URL_S, questions: [fq(1), fq(2)] }, mehr || {}));
 const zufall = () => Math.random().toString(36).slice(2);
@@ -18,7 +19,7 @@ const signiere = (text, key) => nc.sign('sha256', Buffer.from(text), { key: key 
 const CORS = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'Content-Type, Authorization', 'Access-Control-Allow-Methods': 'POST, GET, OPTIONS' };
 const json = (r, status, d) => r.fulfill({ status, headers: CORS, contentType: 'application/json', body: JSON.stringify(d) });
 
-/* Nachgebildeter Server. S.art: 'ok' | 'weg' | 500 | 'bereits'; S.popup: 'nachricht' | 'still' | 'zu';
+/* Nachgebildeter Server. S.art: 'ok' | 'weg' | 500 | 'zu' (Zeitfenster) | 'bereits'; S.popup: 'nachricht' | 'still' | 'zu';
    S.status: bestätigt der Status-Abruf? S.fehler: verfälscht die Antwort ('signatur' | 'hash'); S.name: Login-Name */
 function server(o) {
   const S = Object.assign({ art: 'ok', popup: 'nachricht', status: true, fehler: '', name: 'Lena Huber', staende: [], abgaben: [], abfragen: 0, antwort: null }, o || {});
@@ -35,6 +36,7 @@ function server(o) {
       if (S.art === 'weg') return r.abort();
       if (pfad === '/api/v1/schluessel') return json(r, 200, { kid: KID, jwk: JWK });
       const body = q.method() === 'POST' ? JSON.parse(q.postData()) : null;
+      if (S.art === 'zu' && body) { (pfad === '/api/v1/stand' ? S.staende : S.abgaben).push({ body }); return json(r, 403, { fehler: ZU }); }
       if (pfad === '/api/v1/stand') { S.staende.push({ body, auth: q.headers().authorization }); return json(r, 200, { ok: true, neu: true }); }
       if (pfad === '/api/v1/abgabe') {
         S.abgaben.push({ body, auth: q.headers().authorization });
@@ -136,17 +138,17 @@ module.exports = async function () {
   });
   const T = await erzeugen(entwurf({ serverUrl: URL_S + '/' }));
   const K = liesJson(T.j), M = metaVon(T.f);
-  await fall('ÄK-V03', 'Drei Dateien, Anmeldedatei genau im Format des Servers', '3|art,v,test,titel,klasse,token|smue-server-anmeldung|1|true|Grenztest|1A|true', async () => {
+  await fall('ÄK-V03', 'Drei Dateien, Anmeldedatei genau im Format des Servers', '3|art,v,test,titel,klasse,minuten,token|smue-server-anmeldung|1|true|Grenztest|1A|10|true', async () => {
     const a = liesJson(T.a.f);
-    return [T.dateien.length, Object.keys(a).join(), a.art, a.v, a.test === K.id && a.test === M.id, a.titel, a.klasse, /^[A-Za-z0-9_-]{43}$/.test(a.token)].join('|');
+    return [T.dateien.length, Object.keys(a).join(), a.art, a.v, a.test === K.id && a.test === M.id, a.titel, a.klasse, a.minuten, /^[A-Za-z0-9_-]{43}$/.test(a.token)].join('|');
   });
   await fall('ÄK-V04', 'Schüler-Datei: URL ohne Schrägstrich, Token, Schlüssel, Rückfall; Kontrolldatei ohne Token', 'true|true|true|true|true|false', async () => {
     const a = liesJson(T.a.f);
     return [M.server.url === URL_S, M.server.token === a.token, M.server.jwk.x === JWK.x && M.server.kid === KID && M.server.rueckfall === 'code',
       !!M.lc.pruef && !!K.abgabecode, K.server.url === URL_S && K.server.jwk.y === JWK.y && K.server.kid === KID, JSON.stringify(K).includes(a.token)].join('|');
   });
-  await fall('ÄK-V05', 'Dialog: Beta-Hinweis, Hochladen der Anmeldedatei, Lehrer-Code', 'true|true|true', async () =>
-    [T.dialog.includes(HINWEIS), T.dialog.includes('Lade die Server-Anmeldedatei in der Lehrer-Oberfläche des Schulservers hoch, bevor der Test beginnt.'), T.dialog.includes(K.abgabecode)].join('|'));
+  await fall('ÄK-V05', 'Dialog: Beta-Hinweis, Hochladen und Öffnen, Lehrer-Code', 'true|true|true|true', async () =>
+    [T.dialog.includes(HINWEIS), T.dialog.includes('Lade die Server-Anmeldedatei in der Lehrer-Oberfläche des Schulservers hoch, bevor der Test beginnt.'), T.dialog.includes('Öffne den Test zu Beginn der Stunde in der Lehrer-Oberfläche des Schulservers.'), T.dialog.includes(K.abgabecode)].join('|'));
   await fall('ÄK-V06', 'Vorschau ohne Server und ohne Bestätigung', '0|0|1', async () => {
     const ctx = await kontext(); let n = 0; await ctx.route('**/api/v1/**', r => { n++; r.abort(); });
     const p = await master(ctx, entwurf()); await p.click('#knopf-vorschau');
@@ -228,13 +230,28 @@ module.exports = async function () {
   });
   const mitStick = await erzeugen(entwurf({ serverRueckfall: 'stick', stickId: STICK.id, stickPruef: C.stickPruefwert(STICK.schluessel) }));
   await fall('ÄK-V17', 'Rückfall USB-Stick: Meldung, Quittung, Prüfen mit Hinweis Rückfall', 'true|true|echt|true', async () => {
-    const g = await geraet(mitStick.f, { art: 403 }); await abgeben(g.s); await g.s.click('#server-bestaetigen');
+    const g = await geraet(mitStick.f, { art: 500 }); await abgeben(g.s); await g.s.click('#server-bestaetigen');
     const t = await statusNach(g, 'nicht erreichbar');
     await g.s.click('#stick-bestaetigen'); await g.s.click('#quittung-speichern');
     const f = await pdfVon(g), q = await g.s.evaluate(() => window.__quittung);
     const k = liesJson(mitStick.j); k.quittungen = [C.quittungLesen(q)];
     const p = await pruefe(lies(f), k);
     const r = [/mit ihrem USB-Stick/.test(t), !!metaVon(mitStick.f).stick && !metaVon(mitStick.f).lc, p.status, p.hinweise.includes('Rückfall: ohne Schulserver bestätigt.')].join('|');
+    await g.ctx.close(); return r;
+  });
+
+  await fall('ÄK-V24', 'Test nicht geöffnet (403): Text des Servers, auch nach Neuladen, Rückfall nutzbar', 'true|true|1|true|true', async () => {
+    const g = await geraet(T.f, { art: 'zu' });
+    await g.s.fill('section[data-nr="1"] input', 'ja'); await g.s.focus('section[data-nr="2"] input'); await warte(500);
+    await abgeben(g.s);
+    const still = !(await g.s.textContent('body')).includes(ZU);
+    await g.s.click('#server-bestaetigen');
+    const soll = ZU + ' Ruf deine Lehrkraft: Sie bestätigt die Abgabe mit dem Lehrer-Code.';
+    const erst = await statusNach(g, 'nicht geöffnet') === soll;
+    await g.s.reload(); await g.s.waitForSelector('#lehrer-code');
+    const geladen = await g.s.textContent('#server-status') === soll;
+    await g.s.fill('#lehrer-code', K.abgabecode); await g.s.click('#code-bestaetigen'); await pdfVon(g);
+    const r = [still, erst, await g.s.locator('.ergebnis').count(), geladen, g.S.staende.length > 0].join('|');
     await g.ctx.close(); return r;
   });
 

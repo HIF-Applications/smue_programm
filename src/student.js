@@ -1088,8 +1088,9 @@
       if (!S.serverRueckfall) {
         S.serverRueckfall = true;
         if (M.logBlur && S.log.length < 400) S.log.push({ type: 'event', kind: 'server', at: Date.now(), text: 'Rückfall ohne Schulserver: ' + grund, q: null });
-        save();
       }
+      S.serverGrund = grund;
+      save();
       if (box.hidden) zeigeRueckfall();
     }
     function zeigeRueckfall() {
@@ -1152,7 +1153,8 @@
       if (!popup) { serverStopp(); rueckfall('Das Anmeldefenster ließ sich nicht öffnen.'); return; }
       knopf.disabled = true; status.className = 'hinweis'; status.textContent = 'Verbindung zum Schulserver …';
       function zu() { try { popup.close(); } catch (e) { /* schon zu */ } }
-      function gescheitert() { if (L.aus) return; zu(); serverStopp(); rueckfall(UNERREICHBAR); }
+      /* grund: Text des Servers; ohne ihn gilt er als nicht erreichbar */
+      function gescheitert(grund) { if (L.aus) return; zu(); serverStopp(); rueckfall(grund || UNERREICHBAR); }
       daten.log = S.log || []; daten.at = Date.now();
       var body = serverKopf();
       body.daten = daten; body.nachricht_hash = hash; body.abgegeben = S.submittedAt;
@@ -1160,15 +1162,17 @@
         if (L.aus) return;
         var d = a.daten || {};
         if (a.status === 409 && d.nutzlast && d.signatur) { zu(); annehmen(L, d); return; }
+        /* 403: Der Server lehnt ab, z. B. weil der Test nicht geöffnet ist. Sein Text sagt, warum. */
+        if (a.status === 403 && typeof d.fehler === 'string' && d.fehler) { gescheitert(d.fehler.slice(0, 200)); return; }
         if (a.status !== 200 || typeof d.ticket !== 'string' || !/^https:\/\//i.test(d.bestaetigen_url)) { gescheitert(); return; }
         popup.location.href = d.bestaetigen_url;
         knopf.disabled = false; status.textContent = 'Melde dich im neuen Fenster mit deinem Schulkonto an.';
         warten(L, d.ticket, popup);
-      }).catch(gescheitert);
+      }).catch(function () { gescheitert(); });
     }
 
     seiteBestaetigen('Bestätige deine Abgabe mit deinem Schulkonto. Erst dann siehst du dein Ergebnis und bekommst das PDF.', [h('div', { class: 'zeile stick' }, [knopf]), status, box]);
-    if (S.serverRueckfall) rueckfall(UNERREICHBAR);
+    if (S.serverRueckfall) rueckfall(S.serverGrund || UNERREICHBAR);
     else knopf.focus();
   }
 

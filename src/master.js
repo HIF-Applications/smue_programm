@@ -1047,7 +1047,7 @@
     var basis = 'Smue_' + slug(D.title) + (D.cls.trim() ? '_' + slug(D.cls) : '');
     var built = buildStudent(false, lc, server), name = basis + '.html', kname = basis + '_Kontrolle.json', ordner = '';
     var aname = basis + '.smue-server.json', anmeldungFehlt = false;
-    var aText = server ? JSON.stringify({ art: 'smue-server-anmeldung', v: 1, test: built.kontrolle.id, titel: built.kontrolle.title.slice(0, 300), klasse: built.kontrolle.cls.slice(0, 100), token: server.token }, null, 2) : '';
+    var aText = server ? JSON.stringify({ art: 'smue-server-anmeldung', v: 1, test: built.kontrolle.id, titel: built.kontrolle.title.slice(0, 300), klasse: built.kontrolle.cls.slice(0, 100), minuten: Math.ceil(built.kontrolle.minutes), token: server.token }, null, 2) : '';
     var warte = function () { return new Promise(function (res) { setTimeout(res, 500); }); };
     var kText = JSON.stringify(built.kontrolle, null, 2);
     var download = function () {
@@ -1085,7 +1085,7 @@
           h('span', { text: 'Lehrer-Code für die Abgabe' }), h('b', { id: 'abgabecode', text: lc.code })] : [])),
         server ? h('p', { class: 'beta-hinweis', id: 'server-beta-hinweis', text: 'Schulserver (Beta): ' + BETA }) : null,
         server ? h('p', { class: anmeldungFehlt ? 'problem' : 'hinweis', id: 'server-hinweis', text: anmeldungFehlt ? 'Die Server-Anmeldedatei wurde nicht gespeichert. Erzeuge die Schüler-Datei noch einmal.'
-          : 'Lade die Server-Anmeldedatei in der Lehrer-Oberfläche des Schulservers hoch, bevor der Test beginnt. Datei: ' + aname + ', Server: ' + server.url }) : null,
+          : 'Lade die Server-Anmeldedatei in der Lehrer-Oberfläche des Schulservers hoch, bevor der Test beginnt. Öffne den Test zu Beginn der Stunde in der Lehrer-Oberfläche des Schulservers. Datei: ' + aname + ', Server: ' + server.url }) : null,
         lc ? h('p', { class: 'hinweis', text: (server ? 'Den Lehrer-Code brauchst du nur, wenn der Schulserver nicht erreichbar ist: Dann tippst du ihn am Schüler-Gerät ein. Sag' : 'Den Lehrer-Code tippst du nach dem Abgeben an jedem Schüler-Gerät ein. Sag') +  ' ihn nicht laut an und lass niemanden zusehen. Er steht auch in der Kontrolldatei und gilt nur für diese Schüler-Datei.' }) : null,
         stick ? h('p', { class: 'hinweis', id: 'stick-hinweis', text: (server ? 'Rückfall, wenn der Schulserver nicht erreichbar ist: ' : '') + 'Nimm deinen USB-Stick („' + (D.stickName || stick.id.slice(0, 8)) + '“) zum Test mit und probiere das Bestätigen vorher einmal aus. Die Schüler brauchen dafür Chrome oder Edge, in anderen Browsern lässt sich die Abgabe nicht bestätigen.' }) : null,
         h('p', { class: ok === 'ok' ? 'hinweis' : 'problem', text: ok === 'ok' ? 'Die Kontrolldatei ' + kname + ' ist ebenfalls gespeichert. Gib sie nie weiter: Sie enthält die Lösungen und den Schlüssel zum Prüfen der Abgaben.' : 'Die Kontrolldatei wurde nicht gespeichert. Ohne sie kannst du die Abgaben nicht prüfen. Erzeuge die Schüler-Datei noch einmal.' }),
